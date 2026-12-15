@@ -73,7 +73,7 @@ spec:                    # what you want it to be like
 <pre><code>kubectl explain deployment.spec.strategy
 kubectl explain deployment.spec.template.spec.containers.readinessProbe</code></pre>
 <h3>How the names connect</h3>
-<p>Files point to each other by name and label. A typing mistake here is the most common reason something doesn't work:</p>
+<p>Files point to each other by name and label. A typing mistake here is a common reason something doesn't work:</p>
 <div class="scroll"><table>
 <tr><th>This</th><th>Must match</th></tr>
 <tr><td>Service <code>selector</code></td><td>Pod <code>labels</code></td></tr>

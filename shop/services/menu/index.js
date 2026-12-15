@@ -7,6 +7,7 @@ const MENU = {
   espresso: 60,
   latte: 80,
   cappuccino: 80,
+  mocha: 90,
 };
 
 const app = express();
