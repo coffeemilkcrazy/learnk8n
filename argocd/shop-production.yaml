@@ -1,0 +1,21 @@
+# Production waits for a person to press Sync.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-production
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes what it deployed.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+    targetRevision: main
+    path: shop/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-production
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

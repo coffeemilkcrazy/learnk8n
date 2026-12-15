@@ -1,0 +1,27 @@
+:root { color-scheme: light dark; --bg: #fff; --text: #22282b; --muted: #5d676c; --line: #d8dedf; --brand: #1f5f4a; --on-brand: #fff; --error: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #161a1b; --text: #e6eaea; --muted: #9faaad; --line: #343c3e; --brand: #7fcfb2; --on-brand: #10221b; --error: #ff9d95; } }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 960px; padding: 1.5rem; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 1.6rem; }
+h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+#environment { padding: .2rem .7rem; border: 1px solid currentColor; border-radius: 6px; font-size: .9rem; color: var(--muted); }
+main { display: grid; grid-template-columns: 3fr 2fr; gap: 3rem; padding: 2rem 0; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; align-items: center; gap: .75rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+li .name { flex: 1; text-transform: capitalize; font-weight: 600; }
+li .price { font-variant-numeric: tabular-nums; }
+input { font: inherit; width: 4.5rem; padding: .4rem .5rem; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: inherit; }
+button { font: inherit; font-weight: 600; padding: .45rem 1rem; border: 1px solid var(--brand); border-radius: 6px; background: var(--brand); color: var(--on-brand); cursor: pointer; }
+button.quiet { background: transparent; color: var(--brand); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+[role="status"] { margin: 0 0 .5rem; color: var(--muted); }
+[role="status"].error { color: var(--error); }
+[role="status"]:empty { display: none; }
+form { margin-top: 1.5rem; }
+label { display: block; margin-bottom: .35rem; }
+.row { display: flex; gap: .5rem; }
+.row input { flex: 1; min-width: 0; }
+footer { padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+@media (max-width: 700px) { main { grid-template-columns: 1fr; gap: 2rem; } }

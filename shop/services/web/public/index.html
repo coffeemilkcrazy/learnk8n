@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coffee Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Coffee Shop</h1>
+  <span id="environment" hidden></span>
+</header>
+<main>
+  <section aria-labelledby="menu-title">
+    <h2 id="menu-title">Menu</h2>
+    <p id="menu-message" role="status">Loading the menu…</p>
+    <ul id="menu"></ul>
+  </section>
+  <section aria-labelledby="orders-title">
+    <h2 id="orders-title">Your orders</h2>
+    <p id="order-message" role="status">Nothing ordered yet.</p>
+    <ul id="orders"></ul>
+    <form id="find">
+      <label for="order-id">Find an order by number</label>
+      <div class="row">
+        <input id="order-id" type="number" min="1" required>
+        <button class="quiet">Find</button>
+      </div>
+    </form>
+  </section>
+</main>
+<footer id="served-by"></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

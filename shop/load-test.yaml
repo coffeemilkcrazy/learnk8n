@@ -1,0 +1,25 @@
+# Many phone apps reading the menu straight from the production API. Nobody orders. Delete it to stop.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-test
+  namespace: shop-production
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: load-test
+  template:
+    metadata:
+      labels:
+        app: load-test
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: load
+          image: busybox:1.37
+          command: ["sh", "-c", "while true; do wget -q -T 5 -O /dev/null http://gateway/api/menu; done"]
+          resources:
+            limits:
+              cpu: 300m
+              memory: 32Mi

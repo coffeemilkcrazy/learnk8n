@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Every YAML file, explained</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1d2733;--muted:#586575;--line:#d9dfe6;--code:#f3f5f8;--accent:#1f5fc4;--ok:#1b7f4b;--bad:#c02f2f}
+@media(prefers-color-scheme:dark){:root{--bg:#14191f;--fg:#e2e8ee;--muted:#9ba8b6;--line:#303a45;--code:#1e252d;--accent:#82b1ff;--ok:#62c992;--bad:#ff8a84}}
+*{box-sizing:border-box}
+html{scroll-padding-top:1.5rem}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr)}
+nav{position:sticky;top:0;height:100vh;overflow:auto;padding:2rem 1.25rem;border-right:1px solid var(--line)}
+nav strong{display:block;margin-bottom:.75rem}
+nav a{display:block;padding:.3rem 0;color:var(--muted);text-decoration:none}
+nav a:hover{color:var(--accent)}
+main{width:100%;max-width:820px;padding:2.5rem 2rem 6rem}
+h1{font-size:2rem;line-height:1.2;margin:0 0 1rem}
+h2{font-size:1.45rem;margin:3.5rem 0 .75rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+h3{font-size:1.08rem;margin:1.75rem 0 .5rem}
+a{color:var(--accent)}
+code{font:.88em/1.55 ui-monospace,Menlo,monospace;background:var(--code);padding:.12em .35em;border-radius:4px}
+.cmd{position:relative;margin:1rem 0}
+pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:1rem 4.8rem 1rem 1rem;overflow-x:auto}
+pre code{background:none;padding:0}
+.cmd button{position:absolute;top:.55rem;right:.55rem;font:inherit;font-size:.78rem;padding:.15rem .6rem;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg);cursor:pointer}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:.55rem .75rem .55rem 0;border-bottom:1px solid var(--line)}
+figure{margin:1.5rem 0}
+figure svg{display:block;width:100%;min-width:600px;height:auto}
+figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
+figcaption{margin-top:.5rem;color:var(--muted);font-size:.92rem}
+details{margin:1rem 0;padding:.7rem 1rem;border:1px solid var(--line);border-radius:8px}
+summary{cursor:pointer;font-weight:600}
+@media(max-width:760px){body{display:block}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:1.25rem}main{padding:1.5rem 1.25rem 4rem}}
+</style>
+</head>
+<body>
+<nav aria-label="YAML files">
+<strong>YAML explained</strong>
+<a href="index.html">← Lessons</a>
+<a href="real-world.html">← Coffee Shop project</a>
+<a href="#basics">How to read any YAML</a>
+<a href="#lessons">Lessons: manifests/web</a>
+<a href="#argo">Argo CD: argocd</a>
+<a href="#base">Shop: shop/base</a>
+<a href="#overlays">Shop: shop/overlays</a>
+<a href="#load">Shop: shop/load-test.yaml</a>
+</nav>
+<main>
+<h1>Every YAML file, explained</h1>
+<p>Each file in this project describes something you want to exist. This page shows every file with the meaning of its important lines. Use it as a reference while you work through the <a href="index.html">lessons</a> and the <a href="real-world.html">Coffee Shop project</a>.</p>
+
+<h2 id="basics">How to read any YAML</h2>
+<p>Almost every Kubernetes object has the same four parts:</p>
+<pre><code>apiVersion: apps/v1      # which version of the Kubernetes API to use
+kind: Deployment         # what type of thing this is
+metadata:                # its name and labels
+  name: web
+spec:                    # what you want it to be like
+  replicas: 3</code></pre>
+<div class="scroll"><table>
+<tr><th>You see</th><th>It means</th></tr>
+<tr><td><code>name: web</code></td><td>A setting and its value</td></tr>
+<tr><td>Two more spaces</td><td>Belongs to the line above. Use spaces, never tabs.</td></tr>
+<tr><td><code>- item</code></td><td>One entry in a list</td></tr>
+<tr><td><code>---</code></td><td>End of one object, start of the next, in the same file</td></tr>
+<tr><td><code># text</code></td><td>A note for people. Kubernetes ignores it.</td></tr>
+<tr><td><code>|</code></td><td>The indented lines below are one block of text</td></tr>
+</table></div>
+<p>When you meet a field you don't know, ask the cluster. Follow the path with dots:</p>
+<pre><code>kubectl explain deployment.spec.strategy
+kubectl explain deployment.spec.template.spec.containers.readinessProbe</code></pre>
+<h3>How the names connect</h3>
+<p>Files point to each other by name and label. A typing mistake here is the most common reason something doesn't work:</p>
+<div class="scroll"><table>
+<tr><th>This</th><th>Must match</th></tr>
+<tr><td>Service <code>selector</code></td><td>Pod <code>labels</code></td></tr>
+<tr><td>Deployment <code>matchLabels</code></td><td>Pod <code>labels</code> in its own <code>template</code></td></tr>
+<tr><td>Service <code>targetPort</code></td><td>The container's port number or port name</td></tr>
+<tr><td><code>configMapRef</code> or <code>configMap</code> volume name</td><td>The ConfigMap's <code>name</code></td></tr>
+<tr><td>Autoscaler <code>scaleTargetRef</code></td><td>The Deployment's <code>name</code></td></tr>
+<tr><td>Argo CD <code>path</code></td><td>A folder in your Git repository</td></tr>
+</table></div>
+<h2 id="lessons">Lessons: manifests/web</h2>
+<p>The simple website from lessons 2 to 5 and 7.</p>
+<h3 id="manifests-web-configmap-yaml"><code>manifests/web/configmap.yaml</code></h3>
+<p>A <strong>ConfigMap</strong> holds text outside the container image. This one holds a web page.</p>
+<pre><code>apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-content
+data:
+  index.html: |
+    &lt;h1&gt;Hello from Kubernetess&lt;/h1&gt;</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>data</code></td><td>The contents. Each entry becomes a file or a setting.</td></tr>
+<tr><td><code>index.html: </code><br><code></code></td><td>The file name, then its text. The Deployment below places it inside nginx.</td></tr>
+</table></div>
+<h3 id="manifests-web-deployment-yaml"><code>manifests/web/deployment.yaml</code></h3>
+<p>A <strong>Deployment</strong> keeps a number of identical Pods running and replaces them gradually when something changes.</p>
+<pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.28-alpine
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: content
+              mountPath: /usr/share/nginx/html
+      volumes:
+        - name: content
+          configMap:
+            name: web-content</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>replicas</code></td><td>How many Pods you want</td></tr>
+<tr><td><code>selector.matchLabels</code></td><td>Which Pods belong to this Deployment</td></tr>
+<tr><td><code>template</code></td><td>The pattern for each new Pod. Everything below it describes the Pod.</td></tr>
+<tr><td><code>image</code></td><td>The program to run, as <code>name:version</code></td></tr>
+<tr><td><code>containerPort</code></td><td>The port the program listens on. It is for information only.</td></tr>
+<tr><td><code>readinessProbe</code></td><td>Asks for <code>/</code> regularly. The Pod gets traffic only while this succeeds.</td></tr>
+<tr><td><code>resources.requests</code></td><td>Reserved for the Pod. <code>25m</code> is 2.5% of one CPU core, and <code>32Mi</code> is about 32 MB.</td></tr>
+<tr><td><code>resources.limits.memory</code></td><td>The most it may use. Going over gets the container stopped and restarted.</td></tr>
+<tr><td><code>volumes</code></td><td>Makes the ConfigMap available to the Pod</td></tr>
+<tr><td><code>volumeMounts</code></td><td>Chooses the folder where it appears in the container</td></tr>
+</table></div>
+<h3 id="manifests-web-service-yaml"><code>manifests/web/service.yaml</code></h3>
+<p>A <strong>Service</strong> gives a group of Pods one stable name and address.</p>
+<pre><code>apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 80</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>metadata.name</code></td><td>Also the address: other Pods in the namespace can use <code>http://web</code></td></tr>
+<tr><td><code>selector</code></td><td>Sends traffic to Pods with this label</td></tr>
+<tr><td><code>port</code></td><td>The port the Service offers</td></tr>
+<tr><td><code>targetPort</code></td><td>The port on the Pod that receives it</td></tr>
+</table></div>
+<h2 id="argo">Argo CD: argocd</h2>
+<p>Each <strong>Application</strong> connects one Git folder to one namespace. The type comes from Argo CD, not from Kubernetes itself.</p>
+<h3 id="argocd-guestbook-yaml"><code>argocd/guestbook.yaml</code></h3>
+<p>Lesson 6. A public example that you sync by hand.</p>
+<pre><code># Argo CD&#x27;s public example app. Sync is manual, so you can watch each step.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: guestbook
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/argoproj/argocd-example-apps.git
+    targetRevision: HEAD
+    path: guestbook
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: guestbook
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>metadata.namespace</code></td><td>Applications live in <code>argocd</code>, next to Argo CD. The app itself goes elsewhere.</td></tr>
+<tr><td><code>project</code></td><td>A permission group in Argo CD. <code>default</code> allows everything.</td></tr>
+<tr><td><code>source.repoURL</code><br><code>source.path</code></td><td>Which repository, and which folder inside it</td></tr>
+<tr><td><code>source.targetRevision</code></td><td>Which branch, tag or commit. <code>HEAD</code> is the latest on the main branch.</td></tr>
+<tr><td><code>destination.server</code></td><td>Which cluster. This address means the one Argo CD runs in.</td></tr>
+<tr><td><code>destination.namespace</code></td><td>Where the app is created</td></tr>
+<tr><td><code>CreateNamespace=true</code></td><td>Creates that namespace if it is missing</td></tr>
+</table></div>
+<h3 id="argocd-web-yaml"><code>argocd/web.yaml</code></h3>
+<p>Lesson 7. Your own app, deployed by <code>git push</code>.</p>
+<pre><code># Your own app, synced automatically from your own Git repository.
+# Replace YOUR-USERNAME before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+    targetRevision: main
+    path: manifests/web
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: web-gitops
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>automated</code></td><td>Syncs without anyone pressing a button. This is the main difference from guestbook.</td></tr>
+<tr><td><code>prune: true</code></td><td>Deletes things from the cluster when you delete them from Git</td></tr>
+<tr><td><code>selfHeal: true</code></td><td>Undoes changes made directly in the cluster</td></tr>
+</table></div>
+<h3 id="argocd-shop-staging-yaml"><code>argocd/shop-staging.yaml</code></h3>
+<p>The shop's staging environment. It follows Git automatically.</p>
+<pre><code># Staging follows Git automatically.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-staging
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes what it deployed.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+    targetRevision: main
+    path: shop/overlays/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-staging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>path</code></td><td>Points to the staging overlay. Argo CD sees <code>kustomization.yaml</code> there and runs Kustomize.</td></tr>
+<tr><td><code>finalizers</code></td><td>A task to finish before this object can go. Here: first delete everything the app created.</td></tr>
+</table></div>
+<h3 id="argocd-shop-production-yaml"><code>argocd/shop-production.yaml</code></h3>
+<p>The production environment. Compare it with staging: there is no <code>automated</code> section, so nothing changes until a person presses Sync.</p>
+<pre><code># Production waits for a person to press Sync.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-production
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes what it deployed.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+    targetRevision: main
+    path: shop/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-production
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>path</code></td><td>Points to the production overlay</td></tr>
+<tr><td><code>syncPolicy</code></td><td>Only creates the namespace. The missing <code>automated</code> part is the safety step.</td></tr>
+</table></div>
+<h2 id="base">Shop: shop/base</h2>
+<p>What staging and production share. These files leave out the version and the number of Pods.</p>
+<h3 id="shop-base-kustomization-yaml"><code>shop/base/kustomization.yaml</code></h3>
+<p>The list of files that Kustomize combines. Kustomize reads this file itself, so it never becomes an object in the cluster.</p>
+<pre><code>apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gateway.yaml
+  - menu.yaml
+  - orders.yaml
+  - redis.yaml
+  - web.yaml</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>resources</code></td><td>The files to include. A file that is not listed here is ignored.</td></tr>
+</table></div>
+<h3 id="shop-base-gateway-yaml"><code>shop/base/gateway.yaml</code></h3>
+<p>Two objects: the gateway's Deployment and its Service. <code>web.yaml</code>, <code>menu.yaml</code> and <code>orders.yaml</code> are the same apart from the name.</p>
+<pre><code># &quot;replicas&quot; is left out on purpose. Staging gets the default of 1,
+# and the autoscaler controls the number in production.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+spec:
+  progressDeadlineSeconds: 120
+  selector:
+    matchLabels:
+      app: gateway
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      containers:
+        - name: gateway
+          image: shop-gateway
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: shop-config
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 192Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+spec:
+  selector:
+    app: gateway
+  ports:
+    - port: 80
+      targetPort: http</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>no replicas line</code></td><td>Left out on purpose. Staging gets the default of 1, and the autoscaler decides in production.</td></tr>
+<tr><td><code>progressDeadlineSeconds</code></td><td>After 120 seconds without progress, the update is marked as failed, and Argo CD shows <code>Degraded</code></td></tr>
+<tr><td><code>maxUnavailable: 0</code><br><code>maxSurge: 1</code></td><td>During an update, start one extra Pod first and remove an old one only when the new one is ready</td></tr>
+<tr><td><code>image: shop-gateway</code></td><td>No version here. Each overlay adds its own.</td></tr>
+<tr><td><code>name: http</code></td><td>Gives port 8000 a name, so the probes and the Service can say <code>http</code></td></tr>
+<tr><td><code>envFrom.configMapRef</code></td><td>Turns every entry in <code>shop-config</code> into an environment variable</td></tr>
+<tr><td><code>readinessProbe</code></td><td>Should this Pod get traffic? If not, it is left out but keeps running.</td></tr>
+<tr><td><code>livenessProbe</code></td><td>Is this Pod frozen? If so, it is restarted.</td></tr>
+<tr><td><code>requests.cpu: 50m</code></td><td>Autoscaling measures against this number. 60% of 50m is 30m.</td></tr>
+<tr><td><code>runAsNonRoot</code></td><td>Refuses to start if the program would run as the administrator</td></tr>
+<tr><td><code>allowPrivilegeEscalation</code><br><code>capabilities.drop</code></td><td>Takes away system powers the program doesn't need, which limits the damage if it is attacked</td></tr>
+<tr><td><code>Service port: 80</code><br><code>targetPort: http</code></td><td>Others call port 80, and it reaches port 8000</td></tr>
+</table></div>
+<h3 id="shop-base-redis-yaml"><code>shop/base/redis.yaml</code></h3>
+<p>The database. A <strong>StatefulSet</strong> is like a Deployment, but each Pod keeps its name and its own disk.</p>
+<pre><code>apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          args: [&quot;--appendonly&quot;, &quot;yes&quot;]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: [&quot;redis-cli&quot;, &quot;ping&quot;]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  clusterIP: None
+  selector:
+    app: redis
+  ports:
+    - port: 6379</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>serviceName</code></td><td>The Service that gives each Pod its own network name</td></tr>
+<tr><td><code>args</code></td><td>Tells redis to save its changes to disk</td></tr>
+<tr><td><code>readinessProbe.exec</code></td><td>Runs a command in the container instead of asking a web address</td></tr>
+<tr><td><code>volumeClaimTemplates</code></td><td>Requests a disk for each Pod. <code>redis-0</code> always gets the same one back.</td></tr>
+<tr><td><code>ReadWriteOnce</code></td><td>One node at a time can use the disk</td></tr>
+<tr><td><code>storage: 1Gi</code></td><td>The size requested</td></tr>
+<tr><td><code>clusterIP: None</code></td><td>A "headless" Service. The name leads straight to the Pod instead of to a shared address.</td></tr>
+</table></div>
+<h2 id="overlays">Shop: shop/overlays</h2>
+<p>What differs between the two environments.</p>
+<h3 id="shop-overlays-staging-kustomization-yaml"><code>shop/overlays/staging/kustomization.yaml</code></h3>
+<p>Takes the base and adds staging's versions and settings.</p>
+<pre><code>apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: shop-gateway
+    newTag: 1.0.0
+  - name: shop-menu
+    newTag: 1.0.0
+  - name: shop-orders
+    newTag: 1.0.0
+  - name: shop-web
+    newTag: 1.0.0
+configMapGenerator:
+  - name: shop-config
+    literals:
+      - ENVIRONMENT=staging
+      - GATEWAY_URL=http://gateway
+      - MENU_URL=http://menu
+      - ORDERS_URL=http://orders
+      - REDIS_HOST=redis</code></pre>
+<p>Kustomize adds a code to the ConfigMap's name, such as <code>shop-config-2t57h48fhh</code>, based on its contents. When you change a setting, the name changes, so the Pods are replaced and read the new value.</p>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>resources: ../../base</code></td><td>Start with everything in the base</td></tr>
+<tr><td><code>images.newTag</code></td><td>The version to run. <strong>Changing this line is how you release.</strong></td></tr>
+<tr><td><code>configMapGenerator</code></td><td>Creates the <code>shop-config</code> ConfigMap from this list</td></tr>
+<tr><td><code>literals</code></td><td>Settings for the apps. <code>http://menu</code> is the menu Service in the same namespace.</td></tr>
+</table></div>
+<h3 id="shop-overlays-production-kustomization-yaml"><code>shop/overlays/production/kustomization.yaml</code></h3>
+<p>The same idea for production, with two extra files.</p>
+<pre><code>apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - autoscaler.yaml
+  - disruption-budget.yaml
+images:
+  - name: shop-gateway
+    newTag: 1.0.0
+  - name: shop-menu
+    newTag: 1.0.0
+  - name: shop-orders
+    newTag: 1.0.0
+  - name: shop-web
+    newTag: 1.0.0
+configMapGenerator:
+  - name: shop-config
+    literals:
+      - ENVIRONMENT=production
+      - GATEWAY_URL=http://gateway
+      - MENU_URL=http://menu
+      - ORDERS_URL=http://orders
+      - REDIS_HOST=redis</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>autoscaler.yaml</code><br><code>disruption-budget.yaml</code></td><td>Exist only in production</td></tr>
+<tr><td><code>images.newTag</code></td><td>Separate from staging, so production can stay on the older version while you test the new one</td></tr>
+<tr><td><code>ENVIRONMENT=production</code></td><td>The label you see on the shop page</td></tr>
+</table></div>
+<h3 id="shop-overlays-production-autoscaler-yaml"><code>shop/overlays/production/autoscaler.yaml</code></h3>
+<p>A <strong>HorizontalPodAutoscaler</strong> changes the number of Pods. The file has four, one per service. This is the first:</p>
+<pre><code># One autoscaler per service, so each grows only when it is busy.
+# stabilizationWindowSeconds is normally 300. It is shorter here so you can watch.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gateway
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: gateway
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>scaleTargetRef</code></td><td>The Deployment it controls</td></tr>
+<tr><td><code>minReplicas</code><br><code>maxReplicas</code></td><td>It never goes below or above these</td></tr>
+<tr><td><code>averageUtilization: 60</code></td><td>Add Pods when the average goes above 60% of the CPU request, and remove them when fewer would be enough</td></tr>
+<tr><td><code>stabilizationWindowSeconds</code></td><td>How long to wait before shrinking. The normal value is 300.</td></tr>
+</table></div>
+<h3 id="shop-overlays-production-disruption-budget-yaml"><code>shop/overlays/production/disruption-budget.yaml</code></h3>
+<p>A <strong>PodDisruptionBudget</strong> protects a service during planned work, such as updating a node. It has one per service. This is the first:</p>
+<pre><code># During planned maintenance, keep at least one Pod of each service running.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: gateway</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>minAvailable: 1</code></td><td>Planned work must leave at least one Pod running</td></tr>
+<tr><td><code>selector</code></td><td>Which Pods it protects. It can't prevent sudden failures, such as a crash.</td></tr>
+</table></div>
+<h2 id="load">Shop: shop/load-test.yaml</h2>
+<p>Fake customers for the autoscaling step. No <code>kustomization.yaml</code> lists it, so Argo CD never deploys it.</p>
+<h3 id="shop-load-test-yaml"><code>shop/load-test.yaml</code></h3>
+<p>A Deployment whose Pods do nothing but request the menu.</p>
+<pre><code># Many phone apps reading the menu straight from the production API. Nobody orders. Delete it to stop.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-test
+  namespace: shop-production
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: load-test
+  template:
+    metadata:
+      labels:
+        app: load-test
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: load
+          image: busybox:1.37
+          command: [&quot;sh&quot;, &quot;-c&quot;, &quot;while true; do wget -q -T 5 -O /dev/null http://gateway/api/menu; done&quot;]
+          resources:
+            limits:
+              cpu: 300m
+              memory: 32Mi</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>namespace</code></td><td>Written in the file, because you apply it directly</td></tr>
+<tr><td><code>replicas: 3</code></td><td>Three Pods sending traffic at once</td></tr>
+<tr><td><code>command</code></td><td>Replaces the image's normal program with an endless loop of requests</td></tr>
+<tr><td><code>limits.cpu: 300m</code></td><td>Stops the test from using up your Mac</td></tr>
+<tr><td><code>terminationGracePeriodSeconds: 1</code></td><td>Stops almost immediately when you delete it</td></tr>
+</table></div>
+</main>
+<script>
+document.querySelectorAll('pre').forEach(pre=>{
+  const box=document.createElement('div');box.className='cmd';pre.replaceWith(box);box.append(pre);
+  const b=document.createElement('button');b.type='button';b.textContent='Copy';
+  b.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);b.textContent='Copied'}catch{b.textContent='Select text'}setTimeout(()=>b.textContent='Copy',1500)};
+  box.append(b);
+});
+</script>
+</body>
+</html>
