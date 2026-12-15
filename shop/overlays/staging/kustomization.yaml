@@ -6,7 +6,7 @@ images:
   - name: shop-gateway
     newTag: 1.0.0
   - name: shop-menu
-    newTag: 1.0.0
+    newTag: 1.1.0
   - name: shop-orders
     newTag: 1.0.0
   - name: shop-web

@@ -54,6 +54,8 @@ summary{cursor:pointer;font-weight:600}
 <a href="#s8">8. Recover from a bad release</a>
 <a href="#s9">9. Autoscaling</a>
 <a href="#autoscaling-test">Autoscaling test</a>
+<a href="#tunnels">Tunnels and ports</a>
+<a href="#fix">Troubleshooting</a>
 <a href="#s10">What a real company adds</a>
 <a href="#clean">Clean up</a>
 </nav>
@@ -196,11 +198,13 @@ curl localhost:8082/api/orders/1</code></pre>
 <details><summary>What happened?</summary><p>The order is still there. The new Pod has the same name and was given the same disk. That disk is a <strong>PersistentVolumeClaim</strong>, which lives longer than any Pod. It is not a backup: deleting the namespace deletes the disk too.</p></details>
 
 <h2 id="s5">5. Deploy production</h2>
-<p>Autoscaling needs to know how busy each Pod is. Install <strong>metrics-server</strong> to measure that, and run the patch once:</p>
+<p>Autoscaling needs to know how busy each Pod is. <strong>metrics-server</strong> measures that: it reads the CPU and memory use of every Pod, and the autoscaler compares the result with its target. Without it the shop still runs, but <code>TARGETS</code> stays <code>&lt;unknown&gt;</code> and the number of Pods doesn't follow the load. Install it, and run the patch once:</p>
 <pre><code>kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.1/components.yaml
 kubectl -n kube-system patch deployment metrics-server --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
 kubectl -n kube-system rollout status deployment/metrics-server</code></pre>
-<p>The patch is only for kind, whose nodes use self-signed certificates. Don't use it on a real cluster.</p>
+<p>The patch is only for kind, whose nodes use self-signed certificates. Don't use it on a real cluster. After about a minute, you can see the measurements yourself:</p>
+<pre><code>kubectl top pods -A</code></pre>
+<p>Then create the production app:</p>
 <pre><code>kubectl apply -f argocd/shop-production.yaml</code></pre>
 <p>The app stays <code>OutOfSync</code> because production waits for you. Open the Argo CD page, choose <strong>shop-production</strong>, check what will be created, then press <strong>Sync</strong> and <strong>Synchronize</strong>.</p>
 <figure><img src="img/argocd-apps.png" alt="Argo CD application list, with shop-staging synced and shop-production out of sync"><figcaption>Before you press Sync: staging has deployed itself, and production is waiting for you. Your page will show your GitHub address under Repository.</figcaption></figure>
@@ -228,12 +232,20 @@ curl -X POST localhost:8083/api/orders -H 'Content-Type: application/json' -d '{
 <pre><code>  mocha: 90,</code></pre>
 <p>Build version 1.1.0 of that one service:</p>
 <pre><code>./shop/build.sh 1.1.0 menu</code></pre>
-<p>In <code>shop/overlays/staging/kustomization.yaml</code>, change <code>newTag</code> under <code>shop-menu</code> to <code>1.1.0</code>. Then deploy by pushing:</p>
+<p>The new image is now in the cluster, but nothing uses it yet. <strong>The release happens when you change the version in the YAML.</strong> In <code>shop/overlays/staging/kustomization.yaml</code>, change the line under <code>shop-menu</code> and save the file:</p>
+<pre><code>  - name: shop-menu
+    newTag: 1.1.0</code></pre>
+<p>Check what you are about to commit. You should see both the mocha line and the <code>newTag</code> line:</p>
+<pre><code>git diff</code></pre>
+<p>Then deploy by pushing:</p>
 <pre><code>git commit -am "Staging: menu 1.1.0 adds mocha"
 git push
 kubectl -n shop-staging get pods --watch</code></pre>
-<p>Argo CD checks Git every few minutes. Press <strong>Refresh</strong> on its page if you don't want to wait. Only the menu Pod is replaced. Keep the staging page open at <a href="http://localhost:8085">localhost:8085</a>: mocha appears by itself. You can also check the API:</p>
+<p>Argo CD checks Git every few minutes. Press <strong>Refresh</strong> on its page if you don't want to wait. Only the menu Pod is replaced. When the new one is <code>Running</code> and <code>1/1</code>, press <kbd>Ctrl</kbd>+<kbd>C</kbd>.</p>
+<p>Open the staging page at <a href="http://localhost:8085">localhost:8085</a>. It shows <strong>Menu version 1.1.0</strong>, and mocha appears by itself. If the page doesn't open, its tunnel is closed: see <a href="#tunnels">Tunnels and ports</a>. You can also check the API:</p>
 <pre><code>curl localhost:8082/api/menu</code></pre>
+<details><summary>Argo CD says Synced, but there is no mocha</summary><p>Argo CD compares the cluster with the YAML in Git. It doesn't look at your JavaScript. If <code>newTag</code> is still <code>1.0.0</code>, the cluster correctly runs 1.0.0 and everything matches. Check which version staging is asked to run:</p><pre><code>grep -A1 shop-menu shop/overlays/staging/kustomization.yaml
+kubectl -n shop-staging get deployment menu -o wide</code></pre></details>
 <h3>Promote it to production</h3>
 <p>In a team, someone else reviews production changes, so use a pull request. Make the same <code>newTag</code> change in the <strong>production</strong> overlay, then:</p>
 <pre><code>git switch -c release-menu-1.1.0
@@ -309,6 +321,34 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <tr><td>Cluster Autoscaler or Karpenter</td><td>The number of machines. For cloud clusters, not your laptop.</td></tr>
 <tr><td>KEDA</td><td>The number of Pods, based on events such as queue length. It can go down to zero.</td></tr>
 </table></div>
+
+<h2 id="tunnels">Tunnels and ports</h2>
+<p>Each <code>port-forward</code> needs its own terminal and works only while that terminal stays open. Open the ones you need:</p>
+<div class="scroll"><table>
+<tr><th>Open this</th><th>Command</th></tr>
+<tr><td>Argo CD<br><a href="https://localhost:8081">https://localhost:8081</a></td><td><code>kubectl -n argocd port-forward service/argocd-server 8081:443</code></td></tr>
+<tr><td>Staging page<br><a href="http://localhost:8085">localhost:8085</a></td><td><code>kubectl -n shop-staging port-forward service/web 8085:80</code></td></tr>
+<tr><td>Staging API<br>localhost:8082/api/menu</td><td><code>kubectl -n shop-staging port-forward service/gateway 8082:80</code></td></tr>
+<tr><td>Production page<br><a href="http://localhost:8086">localhost:8086</a></td><td><code>kubectl -n shop-production port-forward service/web 8086:80</code></td></tr>
+<tr><td>Production API<br>localhost:8083/api/menu</td><td><code>kubectl -n shop-production port-forward service/gateway 8083:80</code></td></tr>
+</table></div>
+<p>See which tunnels are open now:</p>
+<pre><code>pgrep -fl port-forward</code></pre>
+<p>A tunnel connects to one Pod. If that Pod is replaced, the tunnel stops working even though the shop is fine. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> and run the command again.</p>
+
+<h2 id="fix">Troubleshooting</h2>
+<div class="scroll"><table>
+<tr><th>What you see</th><th>Likely cause and fix</th></tr>
+<tr><td>The page won't open, or <code>curl</code> can't connect</td><td>The tunnel is closed. Open it again from the table above.</td></tr>
+<tr><td><code>address already in use</code></td><td>That tunnel is already open in another terminal. Use it, or change the first number.</td></tr>
+<tr><td>You pushed, but nothing changed</td><td>Press <strong>Refresh</strong> in Argo CD. If it still says <code>Synced</code>, check that <code>newTag</code> changed and that you pushed.</td></tr>
+<tr><td><code>ErrImagePull</code> or <code>ImagePullBackOff</code></td><td>That version was never loaded. Run <code>./shop/build.sh</code> with the version in <code>newTag</code>.</td></tr>
+<tr><td>You rebuilt the same version, but see old code</td><td>Running Pods keep the old image. Use a new version number for every change.</td></tr>
+<tr><td>Production didn't change</td><td>Production waits for you. Press <strong>Sync</strong>.</td></tr>
+<tr><td><code>TARGETS</code> stays <code>&lt;unknown&gt;</code></td><td>metrics-server isn't ready. Check that you ran the patch in <a href="#s5">step 5</a>.</td></tr>
+</table></div>
+<p>To see which images your cluster has:</p>
+<pre><code>docker exec learn-control-plane crictl images | grep shop-</code></pre>
 
 <h2 id="s10">What a real company adds</h2>
 <ul>
