@@ -10,7 +10,7 @@ spec:
     kind: Deployment
     name: gateway
   minReplicas: 2
-  maxReplicas: 6
+  maxReplicas: 3
   metrics:
     - type: Resource
       resource:
