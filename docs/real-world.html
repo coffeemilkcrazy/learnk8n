@@ -246,12 +246,19 @@ kubectl -n shop-staging get pods --watch</code></pre>
 <pre><code>curl localhost:8082/api/menu</code></pre>
 <details><summary>Argo CD says Synced, but there is no mocha</summary><p>Argo CD compares the cluster with the YAML in Git. It doesn't look at your JavaScript. If <code>newTag</code> is still <code>1.0.0</code>, the cluster correctly runs 1.0.0 and everything matches. Check which version staging is asked to run:</p><pre><code>grep -A1 shop-menu shop/overlays/staging/kustomization.yaml
 kubectl -n shop-staging get deployment menu -o wide</code></pre></details>
-<h3>Promote it to production</h3>
-<p>In a team, someone else reviews production changes, so use a pull request. Make the same <code>newTag</code> change in the <strong>production</strong> overlay, then:</p>
-<pre><code>git switch -c release-menu-1.1.0
-git commit -am "Production: menu 1.1.0"
+<h3 id="promote">Promote it to production</h3>
+<p>In a team, someone else reviews production changes, so use a pull request. Create a branch for the change:</p>
+<pre><code>git switch -c release-menu-1.1.0</code></pre>
+<p>Staging and production each have their own version number, and you have only changed staging's. Now open the <strong>production</strong> file, <code>shop/overlays/production/kustomization.yaml</code>, make the same change under <code>shop-menu</code>, and save it:</p>
+<pre><code>  - name: shop-menu
+    newTag: 1.1.0</code></pre>
+<p>Check that this is the only change. If <code>git diff</code> prints nothing, the file isn't saved:</p>
+<pre><code>git diff</code></pre>
+<p>Commit it and create the pull request:</p>
+<pre><code>git commit -am "Production: menu 1.1.0"
 git push -u origin release-menu-1.1.0
 gh pr create --fill</code></pre>
+<details><summary>It says <code>could not find any commits between origin/main and release-menu-1.1.0</code></summary><p>Your branch is the same as <code>main</code>, so there is nothing to review. Usually the production file wasn't changed, wasn't saved or wasn't committed. Compare the two versions:</p><pre><code>grep -A1 shop-menu shop/overlays/*/kustomization.yaml</code></pre><p>If production still says <code>1.0.0</code>, change it now. You are already on the branch, so don't create it again. Then run the three commands above once more.</p></details>
 <p>Read the change on GitHub. If it is right, merge it and return to <code>main</code>:</p>
 <pre><code>gh pr merge --merge --delete-branch
 git switch main
@@ -344,7 +351,9 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <tr><td>You pushed, but nothing changed</td><td>Press <strong>Refresh</strong> in Argo CD. If it still says <code>Synced</code>, check that <code>newTag</code> changed and that you pushed.</td></tr>
 <tr><td><code>ErrImagePull</code> or <code>ImagePullBackOff</code></td><td>That version was never loaded. Run <code>./shop/build.sh</code> with the version in <code>newTag</code>.</td></tr>
 <tr><td>You rebuilt the same version, but see old code</td><td>Running Pods keep the old image. Use a new version number for every change.</td></tr>
-<tr><td>Production didn't change</td><td>Production waits for you. Press <strong>Sync</strong>.</td></tr>
+<tr><td>Production didn't change</td><td>Check that its own <code>newTag</code> changed and the pull request is merged. Then press <strong>Refresh</strong> and <strong>Sync</strong>, because production waits for you.</td></tr>
+<tr><td><code>could not find any commits between…</code></td><td>The branch has nothing new. Change the production file, save and commit, as in <a href="#promote">step 7</a>.</td></tr>
+<tr><td><code>nothing to commit</code></td><td>No file has changed since your last commit. Check that you saved it.</td></tr>
 <tr><td><code>TARGETS</code> stays <code>&lt;unknown&gt;</code></td><td>metrics-server isn't ready. Check that you ran the patch in <a href="#s5">step 5</a>.</td></tr>
 </table></div>
 <p>To see which images your cluster has:</p>
