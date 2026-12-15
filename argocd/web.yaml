@@ -1,0 +1,22 @@
+# Your own app, synced automatically from your own Git repository.
+# Replace YOUR-USERNAME before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR-USERNAME/learnk8n.git
+    targetRevision: main
+    path: manifests/web
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: web-gitops
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

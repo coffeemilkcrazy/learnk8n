@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn Kubernetes and Argo CD</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1d2733;--muted:#586575;--line:#d9dfe6;--code:#f3f5f8;--accent:#1f5fc4}
+@media(prefers-color-scheme:dark){:root{--bg:#14191f;--fg:#e2e8ee;--muted:#9ba8b6;--line:#303a45;--code:#1e252d;--accent:#82b1ff}}
+*{box-sizing:border-box}
+html{scroll-padding-top:1.5rem}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr)}
+nav{position:sticky;top:0;height:100vh;overflow:auto;padding:2rem 1.25rem;border-right:1px solid var(--line)}
+nav strong{display:block;margin-bottom:.75rem}
+nav a{display:block;padding:.3rem 0;color:var(--muted);text-decoration:none}
+nav a:hover{color:var(--accent)}
+main{width:100%;max-width:820px;padding:2.5rem 2rem 6rem}
+h1{font-size:2rem;line-height:1.2;margin:0 0 1rem}
+h2{font-size:1.45rem;margin:3.5rem 0 .75rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+h3{font-size:1.08rem;margin:1.75rem 0 .5rem}
+a{color:var(--accent)}
+code{font:.88em/1.55 ui-monospace,Menlo,monospace;background:var(--code);padding:.12em .35em;border-radius:4px}
+.cmd{position:relative;margin:1rem 0}
+pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:1rem 4.8rem 1rem 1rem;overflow-x:auto}
+pre code{background:none;padding:0}
+.cmd button{position:absolute;top:.55rem;right:.55rem;font:inherit;font-size:.78rem;padding:.15rem .6rem;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg);cursor:pointer}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:.55rem .75rem .55rem 0;border-bottom:1px solid var(--line)}
+details{margin:1rem 0;padding:.7rem 1rem;border:1px solid var(--line);border-radius:8px}
+summary{cursor:pointer;font-weight:600}
+@media(max-width:760px){body{display:block}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:1.25rem}main{padding:1.5rem 1.25rem 4rem}}
+</style>
+</head>
+<body>
+<nav aria-label="Lessons">
+<strong>Learn Kubernetes</strong>
+<a href="#start">Start and stop</a>
+<a href="#see">See your cluster</a>
+<a href="#l1">1. Pods and Deployments</a>
+<a href="#l2">2. YAML and Services</a>
+<a href="#l3">3. Configuration</a>
+<a href="#l4">4. Updates and rollbacks</a>
+<a href="#l5">5. Debugging</a>
+<a href="#l6">6. Argo CD: first app</a>
+<a href="#l7">7. Argo CD: your own repo</a>
+<a href="#fix">Troubleshooting</a>
+<a href="#clean">Clean up</a>
+</nav>
+<main>
+<h1>Learn Kubernetes and Argo CD on your Mac</h1>
+<p>You describe the state you want, and Kubernetes keeps working to make it true. Argo CD adds one more step: it reads that description from Git. These lessons start with the first idea and build up to the second.</p>
+<p>Run every command from the <code>Learnk8n</code> folder. Your cluster is named <code>learn</code> and runs inside Docker using <a href="https://kind.sigs.k8s.io">kind</a>.</p>
+
+<h2 id="start">Start and stop</h2>
+<p>Start Docker Desktop, then check that the cluster answers:</p>
+<pre><code>open -a Docker
+kubectl config use-context kind-learn
+kubectl get nodes</code></pre>
+<p>The node should say <code>Ready</code>. Quit Docker Desktop when you finish to free its memory. Your cluster is kept for next time.</p>
+
+<h2 id="see">See your cluster: Headlamp and k9s</h2>
+<p><code>kubectl</code> has no visual view of its own. These two free tools show the same cluster, using the same saved connection. You only need one. Keep typing the <code>kubectl</code> commands in the lessons, and use the tool to watch what they do.</p>
+<h3>Headlamp: a desktop app</h3>
+<pre><code>brew install --cask headlamp
+open -a Headlamp</code></pre>
+<p>Choose the <code>kind-learn</code> cluster, then open <strong>Workloads</strong> and <strong>Pods</strong>. Set the namespace filter to <code>demo</code> once you have created it in lesson 1.</p>
+<h3>k9s: inside the terminal</h3>
+<pre><code>brew install k9s
+k9s --context kind-learn</code></pre>
+<div class="scroll"><table>
+<tr><th>Type</th><th>What it does</th></tr>
+<tr><td><code>:pods</code>, <code>:deployments</code>, <code>:services</code></td><td>List that kind of resource</td></tr>
+<tr><td><code>0</code></td><td>Show all namespaces</td></tr>
+<tr><td><code>/</code></td><td>Filter the list</td></tr>
+<tr><td><code>d</code></td><td>Describe the selected item</td></tr>
+<tr><td><code>l</code></td><td>Show logs for the selected Pod</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Go back</td></tr>
+<tr><td><code>:q</code></td><td>Quit</td></tr>
+</table></div>
+<p>Both tools can also edit and delete things, and those changes are real. Check which cluster you are connected to first.</p>
+
+<h2 id="l1">1. Pods and Deployments</h2>
+<p>A <strong>Pod</strong> is one running copy of your app. A <strong>Deployment</strong> keeps the number of Pods you asked for running.</p>
+<pre><code>kubectl create namespace demo
+kubectl -n demo create deployment hello --image=nginx:1.28-alpine --replicas=3
+kubectl -n demo rollout status deployment/hello
+kubectl -n demo get pods</code></pre>
+<p>A <strong>namespace</strong> is a folder-like grouping. <code>-n demo</code> says which one to use.</p>
+<h3>Try it: break something</h3>
+<p>Keep the Pods list open in Headlamp or k9s so you can watch. Delete one Pod, then list them again:</p>
+<pre><code>kubectl -n demo delete "$(kubectl -n demo get pods -l app=hello -o name | head -1)"
+kubectl -n demo get pods</code></pre>
+<p>There are three again, and one has a new name and a low age. You asked for three, so Kubernetes replaced the missing one.</p>
+<p>Remove this Deployment before moving on:</p>
+<pre><code>kubectl -n demo delete deployment hello</code></pre>
+
+<h2 id="l2">2. YAML and Services</h2>
+<p>Real projects keep their setup in files. Open the three files in <code>manifests/web</code>, then apply them all:</p>
+<pre><code>kubectl -n demo apply -f manifests/web
+kubectl -n demo rollout status deployment/web
+kubectl -n demo get deployments,pods,services</code></pre>
+<p>Pods come and go, so their addresses change. A <strong>Service</strong> gives them one stable address. It finds Pods by label: the Service's <code>selector</code> matches <code>app: web</code> on the Pods.</p>
+<p>Open a tunnel from your Mac to the Service:</p>
+<pre><code>kubectl -n demo port-forward service/web 8080:80</code></pre>
+<p>Visit <a href="http://localhost:8080">localhost:8080</a>. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to close the tunnel.</p>
+<h3>Try it: change the file</h3>
+<p>Set <code>replicas: 5</code> in <code>deployment.yaml</code>. Preview the change, then apply it:</p>
+<pre><code>kubectl -n demo diff -f manifests/web
+kubectl -n demo apply -f manifests/web</code></pre>
+
+<h2 id="l3">3. Configuration</h2>
+<p>A <strong>ConfigMap</strong> holds settings outside the container image. Here it holds the web page itself, which the Deployment mounts as a file.</p>
+<p>Change the heading in <code>configmap.yaml</code>, then run:</p>
+<pre><code>kubectl -n demo apply -f manifests/web/configmap.yaml
+kubectl -n demo rollout restart deployment/web
+kubectl -n demo rollout status deployment/web</code></pre>
+<p>Open the tunnel from lesson 2 again and refresh the page. The restart makes the new Pods read the new text straight away. Without it, mounted files update after a short delay.</p>
+<details><summary>What about passwords?</summary><p>Use a <strong>Secret</strong>, which works much like a ConfigMap. Secrets are only base64-encoded, not encrypted, so never commit one to Git as plain YAML.</p></details>
+
+<h2 id="l4">4. Updates and rollbacks</h2>
+<p>Change the image to a newer version and watch Kubernetes replace the Pods gradually:</p>
+<pre><code>kubectl -n demo set image deployment/web nginx=nginx:1.29-alpine
+kubectl -n demo rollout status deployment/web</code></pre>
+<p>Now deploy a version that doesn't exist:</p>
+<pre><code>kubectl -n demo set image deployment/web nginx=nginx:does-not-exist
+kubectl -n demo get pods</code></pre>
+<p>The new Pods fail with <code>ErrImagePull</code> or <code>ImagePullBackOff</code>, but most of the old ones keep serving. Go back to the working version:</p>
+<pre><code>kubectl -n demo rollout undo deployment/web
+kubectl -n demo rollout status deployment/web</code></pre>
+<p>The undo prints a warning about <code>kubectl apply</code>. It is harmless here: it reminds you that the cluster no longer matches your file. Argo CD solves that problem in lesson 6.</p>
+
+<h2 id="l5">5. Debugging</h2>
+<p>Four commands answer most questions. Work through them in this order:</p>
+<div class="scroll"><table>
+<tr><th>Question</th><th>Command</th></tr>
+<tr><td>What state is it in?</td><td><code>kubectl -n demo get pods</code></td></tr>
+<tr><td>Why won't it start?</td><td><code>kubectl -n demo describe pod POD</code><br>Read the events at the bottom.</td></tr>
+<tr><td>What did the app say?</td><td><code>kubectl -n demo logs deployment/web</code></td></tr>
+<tr><td>What is it like inside?</td><td><code>kubectl -n demo exec -it deployment/web -- sh</code></td></tr>
+</table></div>
+<h3>Try it: find the fault</h3>
+<p>Break the Service's selector:</p>
+<pre><code>kubectl -n demo patch service web -p '{"spec":{"selector":{"app":"wrong"}}}'
+kubectl -n demo get endpointslices -l kubernetes.io/service-name=web</code></pre>
+<p>The Pods are healthy, but the Service has no endpoints, so nothing can reach them. How would you fix it?</p>
+<details><summary>Answer</summary><p>Apply the correct file again: <code>kubectl -n demo apply -f manifests/web/service.yaml</code>. Check the endpoints once more and you will see Pod addresses.</p></details>
+
+<h2 id="l6">6. Argo CD: your first app</h2>
+<p>So far you ran <code>kubectl apply</code> yourself. With <strong>GitOps</strong>, Git holds the desired state and Argo CD, running in the cluster, compares the two and applies the difference.</p>
+<h3 id="install-argocd">Install Argo CD</h3>
+<p>Argo CD lives inside the cluster, so you need to install it again whenever you recreate the cluster. Check whether it is there:</p>
+<pre><code>kubectl -n argocd get pods</code></pre>
+<p>If you see running Pods, skip to <a href="#sign-in">Sign in</a>. If it says <code>No resources found</code>, install it:</p>
+<pre><code>kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml
+kubectl -n argocd wait --for=condition=Available deployment --all --timeout=360s</code></pre>
+<p>This is the same <code>apply -f</code> you already know, reading a file from the web. <code>--server-side</code> is needed because the file contains definitions too large for a normal <code>apply</code>. Wait until every line says <code>condition met</code>.</p>
+<h3 id="sign-in">Sign in</h3>
+<p>Copy the starting password to your clipboard:</p>
+<pre><code>kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d | pbcopy</code></pre>
+<p>Nothing is printed when this works, because the password goes straight to your clipboard. Paste it with <kbd>Cmd</kbd>+<kbd>V</kbd>.</p>
+<p>In a second terminal, open a tunnel and leave it running:</p>
+<pre><code>kubectl -n argocd port-forward service/argocd-server 8081:443</code></pre>
+<p>Visit <a href="https://localhost:8081">https://localhost:8081</a> and sign in as <code>admin</code>. Your browser warns about the certificate because it is self-signed. That is expected for this local address.</p>
+<h3>Create an app</h3>
+<p>An <strong>Application</strong> tells Argo CD which Git folder to deploy and where. This one uses Argo CD's public example repository:</p>
+<pre><code>kubectl apply -f argocd/guestbook.yaml
+kubectl -n argocd get applications</code></pre>
+<p>It shows <code>OutOfSync</code>: Git describes an app that isn't in the cluster yet. Open <strong>guestbook</strong> in the browser and choose <strong>Sync</strong>, then <strong>Synchronize</strong>. You can also use the command line:</p>
+<pre><code>argocd login localhost:8081 --username admin --insecure
+argocd app sync guestbook
+argocd app get guestbook</code></pre>
+<div class="scroll"><table>
+<tr><th>Status</th><th>Question it answers</th></tr>
+<tr><td><code>Synced</code> / <code>OutOfSync</code></td><td>Does the cluster match Git?</td></tr>
+<tr><td><code>Healthy</code> / <code>Progressing</code> / <code>Degraded</code></td><td>Is the app working?</td></tr>
+</table></div>
+<h3>Try it: cause drift</h3>
+<p>Change the cluster without changing Git:</p>
+<pre><code>kubectl -n guestbook scale deployment guestbook-ui --replicas=3
+argocd app diff guestbook</code></pre>
+<p>Argo CD reports <code>OutOfSync</code> and shows what differs. Sync again to return to what Git says.</p>
+
+<h2 id="l7">7. Argo CD: your own repo</h2>
+<p>Now use the full loop, where a <code>git push</code> is the deployment. You need a GitHub account and the <code>gh</code> command, signed in.</p>
+<p>This creates a <strong>public</strong> repository containing this folder. Argo CD can read a public repository without credentials.</p>
+<pre><code>git init -b main
+git add .
+git commit -m "Learn Kubernetes"
+gh repo create learnk8n --public --source=. --push</code></pre>
+<p>Replace <code>YOUR-USERNAME</code> in <code>argocd/web.yaml</code>, then apply it:</p>
+<pre><code>kubectl apply -f argocd/web.yaml
+kubectl -n argocd get application web --watch</code></pre>
+<p>This app syncs by itself. It goes into a new namespace, <code>web-gitops</code>, separate from your earlier work.</p>
+<h3>Try it: deploy with Git</h3>
+<p>Change <code>replicas</code> in <code>manifests/web/deployment.yaml</code>, then:</p>
+<pre><code>git commit -am "Change replica count"
+git push
+argocd app get web --refresh</code></pre>
+<p>Argo CD checks Git every few minutes. <code>--refresh</code> makes it look now.</p>
+<h3>Try it: fight the robot</h3>
+<pre><code>kubectl -n web-gitops delete deployment web
+kubectl -n web-gitops get deployments --watch</code></pre>
+<p>The Deployment comes back. Two settings in <code>argocd/web.yaml</code> control this behaviour:</p>
+<ul>
+<li><code>selfHeal: true</code> undoes changes made directly in the cluster.</li>
+<li><code>prune: true</code> deletes things from the cluster when you delete them from Git.</li>
+</ul>
+<p>To roll back, use <code>git revert</code> and push. Your Git history is now your deployment history.</p>
+
+<h2 id="fix">Troubleshooting</h2>
+<div class="scroll"><table>
+<tr><th>What you see</th><th>What to do</th></tr>
+<tr><td>Connection refused from <code>kubectl</code></td><td>Start Docker Desktop and wait a minute. If it still fails, run <code>docker ps -a</code>. If <code>learn-control-plane</code> is not listed, the cluster is gone: <a href="#clean">build it again</a>.</td></tr>
+<tr><td><code>namespaces "argocd" not found</code></td><td>Argo CD is not in this cluster. <a href="#install-argocd">Install it</a>.</td></tr>
+<tr><td>Pod stuck in <code>Pending</code></td><td>Run <code>describe pod</code>. The cluster is often short of CPU or memory.</td></tr>
+<tr><td><code>ImagePullBackOff</code></td><td>Check the image name and tag, and that it supports <code>arm64</code>.</td></tr>
+<tr><td><code>CrashLoopBackOff</code></td><td>The app keeps exiting. Run <code>logs POD --previous</code>.</td></tr>
+<tr><td>Port already in use</td><td>Change the first number, such as <code>8090:80</code>.</td></tr>
+<tr><td>Tunnel stops working</td><td>The Pod behind it was replaced. Run <code>port-forward</code> again.</td></tr>
+</table></div>
+
+<h2 id="clean">Clean up</h2>
+<p>Remove only the practice apps from lessons 1 to 5:</p>
+<pre><code>kubectl delete namespace demo</code></pre>
+<p>Delete the whole cluster, including Argo CD. Your files stay:</p>
+<pre><code>kind delete cluster --name learn</code></pre>
+<p>Build it again later:</p>
+<pre><code>kind create cluster --name learn --wait 180s</code></pre>
+<p>A new cluster is empty. Install Argo CD again using the steps in <a href="#install-argocd">lesson 6</a>.</p>
+<p>Next topics: <a href="https://kubernetes.io/docs/concepts/storage/persistent-volumes/">persistent storage</a>, <a href="https://gateway-api.sigs.k8s.io/">Gateway API</a>, <a href="https://helm.sh/docs/">Helm</a> and the <a href="https://argo-cd.readthedocs.io/">Argo CD documentation</a>.</p>
+</main>
+<script>
+document.querySelectorAll('pre').forEach(pre=>{
+  const box=document.createElement('div');box.className='cmd';pre.replaceWith(box);box.append(pre);
+  const b=document.createElement('button');b.type='button';b.textContent='Copy';
+  b.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);b.textContent='Copied'}catch{b.textContent='Select text'}setTimeout(()=>b.textContent='Copy',1500)};
+  box.append(b);
+});
+</script>
+</body>
+</html>
