@@ -50,7 +50,7 @@ summary{cursor:pointer;font-weight:600}
 </nav>
 <main>
 <h1>Every YAML file, explained</h1>
-<p>Each file in this project describes something you want to exist. This page shows every file with the meaning of its important lines. Use it as a reference while you work through the <a href="index.html">lessons</a> and the <a href="real-world.html">Coffee Shop project</a>.</p>
+<p>Each file in this project describes something you want to exist. This page shows every file with the meaning of its important lines. Use it as a reference while you work through the <a href="index.html">lessons</a> and the <a href="real-world.html">Coffee Shop project</a>. The two files used only on Google Cloud are explained in <a href="google-cloud.html#g4">its own guide</a>.</p>
 
 <h2 id="basics">How to read any YAML</h2>
 <p>Almost every Kubernetes object has the same four parts:</p>
@@ -170,7 +170,13 @@ spec:
 <tr><td><code>targetPort</code></td><td>The port on the Pod that receives it</td></tr>
 </table></div>
 <h2 id="argo">Argo CD: argocd</h2>
-<p>Each <strong>Application</strong> connects one Git folder to one namespace. The type comes from Argo CD, not from Kubernetes itself.</p>
+<p>These files use three types. All of them come from Argo CD, not from Kubernetes itself:</p>
+<div class="scroll"><table>
+<tr><th>Type</th><th>What it does</th></tr>
+<tr><td><strong>Application</strong></td><td>Connects one Git folder to one namespace</td></tr>
+<tr><td><strong>AppProject</strong></td><td>Limits what a group of Applications may use and where they may deploy</td></tr>
+<tr><td><strong>ApplicationSet</strong></td><td>Creates several similar Applications from one template</td></tr>
+</table></div>
 <h3 id="argocd-guestbook-yaml"><code>argocd/guestbook.yaml</code></h3>
 <p>Lesson 6. A public example that you sync by hand.</p>
 <pre><code># Argo CD&#x27;s public example app. Sync is manual, so you can watch each step.
@@ -194,7 +200,7 @@ spec:
 <div class="scroll"><table>
 <tr><th>Field</th><th>Meaning</th></tr>
 <tr><td><code>metadata.namespace</code></td><td>Applications live in <code>argocd</code>, next to Argo CD. The app itself goes elsewhere.</td></tr>
-<tr><td><code>project</code></td><td>A permission group in Argo CD. <code>default</code> allows everything.</td></tr>
+<tr><td><code>project</code></td><td>The AppProject this app belongs to. Argo CD creates <code>default</code> itself, and it allows everything. The shop has <a href="#argocd-shop-project-yaml">its own</a>.</td></tr>
 <tr><td><code>source.repoURL</code><br><code>source.path</code></td><td>Which repository, and which folder inside it</td></tr>
 <tr><td><code>source.targetRevision</code></td><td>Which branch, tag or commit. <code>HEAD</code> is the latest on the main branch.</td></tr>
 <tr><td><code>destination.server</code></td><td>Which cluster. This address means the one Argo CD runs in.</td></tr>
@@ -231,6 +237,39 @@ spec:
 <tr><td><code>prune: true</code></td><td>Deletes things from the cluster when you delete them from Git</td></tr>
 <tr><td><code>selfHeal: true</code></td><td>Undoes changes made directly in the cluster</td></tr>
 </table></div>
+<h3 id="argocd-shop-project-yaml"><code>argocd/shop-project.yaml</code></h3>
+<p>The limits for both shop apps. If someone points a shop app at another repository or namespace by mistake, Argo CD refuses to deploy it. Apply this file before the two apps below, because they refer to it by name.</p>
+<pre><code># Limits what the shop apps may use and where they may deploy.
+# Apply this before the shop apps, because they refer to it by name.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: shop
+  namespace: argocd
+spec:
+  description: Coffee shop, staging and production
+  # Only this Git repo.
+  sourceRepos:
+    - https://github.com/coffeemilkcrazy/learnk8n.git
+  # Only these two namespaces, in this cluster.
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: shop-staging
+    - server: https://kubernetes.default.svc
+      namespace: shop-production
+  # The only cluster-wide resource allowed (needed for CreateNamespace=true).
+  clusterResourceWhitelist:
+    - group: &#x27;&#x27;
+      kind: Namespace</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>metadata.name</code></td><td>The name that apps write in their <code>project</code> field</td></tr>
+<tr><td><code>sourceRepos</code></td><td>The Git repositories allowed. If you use your own copy of the repository, its address must be the same here and in each app's <code>repoURL</code>.</td></tr>
+<tr><td><code>destinations</code></td><td>The cluster and namespace pairs allowed</td></tr>
+<tr><td><code>clusterResourceWhitelist</code></td><td>The types allowed that belong to the whole cluster instead of a namespace. Only Namespace is listed, so that <code>CreateNamespace=true</code> works. Types inside a namespace, such as Deployment and Service, are allowed without being listed.</td></tr>
+</table></div>
+<p>To see your projects, run this command, or open <strong>Settings</strong> → <strong>Projects</strong> in Argo CD:</p>
+<pre><code>kubectl -n argocd get appprojects</code></pre>
 <h3 id="argocd-shop-staging-yaml"><code>argocd/shop-staging.yaml</code></h3>
 <p>The shop's staging environment. It follows Git automatically.</p>
 <pre><code># Staging follows Git automatically.
@@ -243,7 +282,7 @@ metadata:
     # Deleting this Application also deletes what it deployed.
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: shop
   source:
     repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
     targetRevision: main
@@ -259,6 +298,7 @@ spec:
       - CreateNamespace=true</code></pre>
 <div class="scroll"><table>
 <tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>project</code></td><td>Puts the app under the limits of <a href="#argocd-shop-project-yaml">the shop project</a></td></tr>
 <tr><td><code>path</code></td><td>Points to the staging overlay. Argo CD sees <code>kustomization.yaml</code> there and runs Kustomize.</td></tr>
 <tr><td><code>finalizers</code></td><td>A task to finish before this object can go. Here: first delete everything the app created.</td></tr>
 </table></div>
@@ -274,7 +314,7 @@ metadata:
     # Deleting this Application also deletes what it deployed.
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: shop
   source:
     repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
     targetRevision: main
@@ -290,6 +330,69 @@ spec:
 <tr><td><code>path</code></td><td>Points to the production overlay</td></tr>
 <tr><td><code>syncPolicy</code></td><td>Only creates the namespace. The missing <code>automated</code> part is the safety step.</td></tr>
 </table></div>
+<h3 id="argocd-shop-appset-yaml"><code>argocd/shop-appset.yaml</code></h3>
+<p>Optional, and not used in the lessons. Staging and production need almost the same Application, so this file writes it once and lists only the differences. Argo CD's ApplicationSet controller then creates <code>shop-staging</code> and <code>shop-production</code> for you.</p>
+<pre><code># One template that generates shop-staging and shop-production.
+# Optional: an alternative to shop-staging.yaml and shop-production.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: shop
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [&quot;missingkey=error&quot;]
+
+  # The list of values: one Application is created per element.
+  generators:
+    - list:
+        elements:
+          - env: staging
+            autoSync: true
+          - env: production
+            autoSync: false
+
+  # The Application to create, with {{ .env }} filled in.
+  template:
+    metadata:
+      name: &#x27;shop-{{ .env }}&#x27;
+      finalizers:
+        # Deleting a generated Application also deletes what it deployed.
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: shop
+      source:
+        repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+        targetRevision: main
+        path: &#x27;shop/overlays/{{ .env }}&#x27;
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: &#x27;shop-{{ .env }}&#x27;
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+
+  # Added only where autoSync is true, so production still waits
+  # for a person to press Sync.
+  templatePatch: |
+    {{- if .autoSync }}
+    spec:
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+    {{- end }}</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>generators</code></td><td>Where the values come from. <code>list</code> means they are written here, and each element creates one Application.</td></tr>
+<tr><td><code>template</code></td><td>The Application to create. <code>{{ .env }}</code> becomes <code>staging</code> or <code>production</code>.</td></tr>
+<tr><td><code>templatePatch</code></td><td>An extra part added only when its condition is true. Here it gives staging automatic sync, while production still waits for a person.</td></tr>
+<tr><td><code>goTemplate</code></td><td>Turns on the Go template language, which <code>templatePatch</code> uses for its <code>if</code></td></tr>
+<tr><td><code>missingkey=error</code></td><td>Stops with an error if a value is missing, instead of creating an app with a wrong name</td></tr>
+</table></div>
+<p>Use either this file or the two separate files, not both: they describe apps with the same names. If you apply it, it takes over the apps you already have.</p>
+<p><strong>Be careful when deleting.</strong> Removing an element from the list, or deleting the ApplicationSet, also deletes that app and everything it deployed. To delete only the ApplicationSet and keep the apps:</p>
+<pre><code>kubectl -n argocd delete applicationset shop --cascade=orphan</code></pre>
 <h2 id="base">Shop: shop/base</h2>
 <p>What staging and production share. These files leave out the version and the number of Pods.</p>
 <h3 id="shop-base-kustomization-yaml"><code>shop/base/kustomization.yaml</code></h3>

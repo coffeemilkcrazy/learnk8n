@@ -1,0 +1,50 @@
+# One template that generates shop-staging and shop-production.
+# Optional: an alternative to shop-staging.yaml and shop-production.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: shop
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+
+  # The list of values: one Application is created per element.
+  generators:
+    - list:
+        elements:
+          - env: staging
+            autoSync: true
+          - env: production
+            autoSync: false
+
+  # The Application to create, with {{ .env }} filled in.
+  template:
+    metadata:
+      name: 'shop-{{ .env }}'
+      finalizers:
+        # Deleting a generated Application also deletes what it deployed.
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: shop
+      source:
+        repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+        targetRevision: main
+        path: 'shop/overlays/{{ .env }}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'shop-{{ .env }}'
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+
+  # Added only where autoSync is true, so production still waits
+  # for a person to press Sync.
+  templatePatch: |
+    {{- if .autoSync }}
+    spec:
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+    {{- end }}

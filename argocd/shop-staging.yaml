@@ -8,7 +8,7 @@ metadata:
     # Deleting this Application also deletes what it deployed.
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: shop
   source:
     repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
     targetRevision: main

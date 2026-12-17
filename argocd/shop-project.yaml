@@ -1,0 +1,22 @@
+# Limits what the shop apps may use and where they may deploy.
+# Apply this before the shop apps, because they refer to it by name.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: shop
+  namespace: argocd
+spec:
+  description: Coffee shop, staging and production
+  # Only this Git repo.
+  sourceRepos:
+    - https://github.com/coffeemilkcrazy/learnk8n.git
+  # Only these two namespaces, in this cluster.
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: shop-staging
+    - server: https://kubernetes.default.svc
+      namespace: shop-production
+  # The only cluster-wide resource allowed (needed for CreateNamespace=true).
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace

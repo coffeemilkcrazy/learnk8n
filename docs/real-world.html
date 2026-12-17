@@ -41,6 +41,7 @@ summary{cursor:pointer;font-weight:600}
 <strong>Coffee Shop project</strong>
 <a href="index.html">← Back to the lessons</a>
 <a href="yaml.html">YAML explained →</a>
+<a href="google-cloud.html">Host on Google Cloud →</a>
 <a href="#plan">What you will build</a>
 <a href="#system">System architecture</a>
 <a href="#arch">Service architecture</a>
@@ -167,7 +168,9 @@ summary{cursor:pointer;font-weight:600}
 <pre><code>git add shop argocd docs
 git commit -m "Add coffee shop project"
 git push</code></pre>
-<p>Create the staging app and wait for it:</p>
+<p>Next, create the shop's <strong>project</strong>. In Argo CD, a project sets limits for a group of apps. This one lets the shop apps use only your repository, and deploy only to <code>shop-staging</code> and <code>shop-production</code>. Both apps refer to it, so it has to exist first:</p>
+<pre><code>kubectl apply -f argocd/shop-project.yaml</code></pre>
+<p>Each line of it is explained in <a href="yaml.html#argocd-shop-project-yaml">YAML explained</a>. Now create the staging app and wait for it:</p>
 <pre><code>kubectl apply -f argocd/shop-staging.yaml
 kubectl -n argocd get application shop-staging --watch</code></pre>
 <p>Ignore the warning about the finalizer name. When it says <code>Synced</code> and <code>Healthy</code>, press <kbd>Ctrl</kbd>+<kbd>C</kbd> and look at what is running:</p>
@@ -349,6 +352,7 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <tr><td>The page won't open, or <code>curl</code> can't connect</td><td>The tunnel is closed. Open it again from the table above.</td></tr>
 <tr><td><code>address already in use</code></td><td>That tunnel is already open in another terminal. Use it, or change the first number.</td></tr>
 <tr><td>You pushed, but nothing changed</td><td>Press <strong>Refresh</strong> in Argo CD. If it still says <code>Synced</code>, check that <code>newTag</code> changed and that you pushed.</td></tr>
+<tr><td>Argo CD says the project <code>shop</code> doesn't exist, or that a repository or destination is <code>not permitted</code></td><td>Apply <code>argocd/shop-project.yaml</code>. If it is already there, check that its <code>sourceRepos</code> and <code>destinations</code> match the app.</td></tr>
 <tr><td><code>ErrImagePull</code> or <code>ImagePullBackOff</code></td><td>That version was never loaded. Run <code>./shop/build.sh</code> with the version in <code>newTag</code>.</td></tr>
 <tr><td>You rebuilt the same version, but see old code</td><td>Running Pods keep the old image. Use a new version number for every change.</td></tr>
 <tr><td>Production didn't change</td><td>Check that its own <code>newTag</code> changed and the pull request is merged. Then press <strong>Refresh</strong> and <strong>Sync</strong>, because production waits for you.</td></tr>
@@ -360,6 +364,7 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <pre><code>docker exec learn-control-plane crictl images | grep shop-</code></pre>
 
 <h2 id="s10">What a real company adds</h2>
+<p>Ready to run this on real servers? Follow <a href="google-cloud.html">Host the shop on Google Cloud</a>.</p>
 <ul>
 <li><strong>Automated builds:</strong> a tool such as GitHub Actions tests the code, pushes the image to a registry and opens the pull request that changes <code>newTag</code>.</li>
 <li><strong>A public address:</strong> Gateway API or Ingress, with HTTPS and sign-in.</li>
@@ -374,6 +379,8 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <p>Deleting the Argo CD apps also removes the Pods they created. Deleting the namespaces then removes the disks <strong>and the saved orders</strong>:</p>
 <pre><code>kubectl -n argocd delete application shop-staging shop-production
 kubectl delete namespace shop-staging shop-production</code></pre>
+<p>Delete the project last, after both apps are gone, because Argo CD needs it to clean up after them:</p>
+<pre><code>kubectl -n argocd delete appproject shop</code></pre>
 <p>Your files stay in Git. To start again, go back to step 3. If you recreated the whole cluster, install Argo CD and begin at step 2.</p>
 </main>
 <script>

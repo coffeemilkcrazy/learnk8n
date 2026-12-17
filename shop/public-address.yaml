@@ -1,0 +1,26 @@
+# Gives the shop page a public internet address on Google Cloud.
+# Anyone can open it, and it costs money while it exists.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: shop-production
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  namespace: shop-production
+spec:
+  parentRefs:
+    - name: public
+  rules:
+    - backendRefs:
+        - name: web
+          port: 80

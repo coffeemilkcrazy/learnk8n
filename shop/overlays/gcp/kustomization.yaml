@@ -1,0 +1,15 @@
+# Production on Google Cloud: the same shop, with images from your registry.
+# The versions come from ../production, so there is only one place to change them.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../production
+images:
+  - name: shop-gateway
+    newName: REGION-docker.pkg.dev/PROJECT_ID/shop/shop-gateway
+  - name: shop-menu
+    newName: REGION-docker.pkg.dev/PROJECT_ID/shop/shop-menu
+  - name: shop-orders
+    newName: REGION-docker.pkg.dev/PROJECT_ID/shop/shop-orders
+  - name: shop-web
+    newName: REGION-docker.pkg.dev/PROJECT_ID/shop/shop-web
