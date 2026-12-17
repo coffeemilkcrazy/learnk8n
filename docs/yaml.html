@@ -46,6 +46,7 @@ summary{cursor:pointer;font-weight:600}
 <a href="#argo">Argo CD: argocd</a>
 <a href="#base">Shop: shop/base</a>
 <a href="#overlays">Shop: shop/overlays</a>
+<a href="#kong">Shop: shop/kong</a>
 <a href="#load">Shop: shop/load-test.yaml</a>
 </nav>
 <main>
@@ -393,6 +394,70 @@ spec:
 <p>Use either this file or the two separate files, not both: they describe apps with the same names. If you apply it, it takes over the apps you already have.</p>
 <p><strong>Be careful when deleting.</strong> Removing an element from the list, or deleting the ApplicationSet, also deletes that app and everything it deployed. To delete only the ApplicationSet and keep the apps:</p>
 <pre><code>kubectl -n argocd delete applicationset shop --cascade=orphan</code></pre>
+<h3 id="argocd-kong-yaml"><code>argocd/kong.yaml</code></h3>
+<p>Step 10 of the project. Installs Kong from a Helm chart and adds the shop's routes. Sync is manual, because both environments depend on it.</p>
+<pre><code># Kong, the front door for both shop environments.
+# Both share it, so it waits for a person to press Sync.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kong
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes what it deployed.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1. Kong itself, from its public Helm chart.
+    - repoURL: https://charts.konghq.com
+      chart: kong
+      targetRevision: 3.4.1
+      helm:
+        releaseName: kong
+        valuesObject:
+          proxy:
+            # A cloud cluster would use LoadBalancer. kind has none.
+            type: ClusterIP
+          manager:
+            # Kong&#x27;s admin page. Git holds the settings, so it is not needed.
+            enabled: false
+          env:
+            nginx_worker_processes: &quot;1&quot;
+          ingressController:
+            admissionWebhook:
+              # It makes new certificates on every render,
+              # so Argo CD would always say OutOfSync.
+              enabled: false
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+    # 2. The shop&#x27;s routes and rate limit, from your repository.
+    - repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+      targetRevision: main
+      path: shop/kong
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kong
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>sources</code></td><td>A list, so that one app can combine several places. The other apps use <code>source</code>, with only one.</td></tr>
+<tr><td><code>chart</code></td><td>The name of a Helm chart. It replaces <code>path</code>, because this source is a chart repository, not a Git folder.</td></tr>
+<tr><td><code>targetRevision: 3.4.1</code></td><td>The exact chart version. It isn't the version of Kong itself: this chart installs Kong 3.9.</td></tr>
+<tr><td><code>helm.releaseName</code></td><td>The name of this installation. Helm puts it in front of the object names, which is why the Service is called <code>kong-kong-proxy</code>.</td></tr>
+<tr><td><code>helm.valuesObject</code></td><td>Your settings. Anything you leave out keeps the chart's default.</td></tr>
+<tr><td><code>proxy.type</code></td><td>The kind of Service for customer traffic. <code>ClusterIP</code> is reachable only inside the cluster, so you use a tunnel. In the cloud, <code>LoadBalancer</code> gives it a public address.</td></tr>
+<tr><td><code>nginx_worker_processes</code></td><td>Kong runs on nginx. One worker saves memory on your Mac.</td></tr>
+<tr><td><code>admissionWebhook</code></td><td>Checks Kong settings before they are saved. Turned off here, because the chart makes new certificates on every render and Argo CD would never reach <code>Synced</code>.</td></tr>
+<tr><td><code>resources</code></td><td>Reserves CPU and memory for Kong, and caps its memory</td></tr>
+</table></div>
+<p>Why <code>project: default</code>? Kong creates types for the whole cluster, which the shop project forbids. Shared tools usually get a project of their own.</p>
 <h2 id="base">Shop: shop/base</h2>
 <p>What staging and production share. These files leave out the version and the number of Pods.</p>
 <h3 id="shop-base-kustomization-yaml"><code>shop/base/kustomization.yaml</code></h3>
@@ -665,6 +730,73 @@ spec:
 <tr><th>Field</th><th>Meaning</th></tr>
 <tr><td><code>minAvailable: 1</code></td><td>Planned work must leave at least one Pod running</td></tr>
 <tr><td><code>selector</code></td><td>Which Pods it protects. It can't prevent sudden failures, such as a crash.</td></tr>
+</table></div>
+<h2 id="kong">Shop: shop/kong</h2>
+<p>The rules that Kong follows. They are outside <code>base</code> and <code>overlays</code>, so the shop still works in a cluster without Kong.</p>
+<h3 id="shop-kong-staging-yaml"><code>shop/kong/staging.yaml</code></h3>
+<p>The routes for staging. <code>production.yaml</code> is the same, with <code>shop.localhost</code> and <code>shop-production</code>.</p>
+<pre><code># Sends requests for staging.localhost to the staging shop.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop
+  namespace: shop-staging
+  annotations:
+    konghq.com/plugins: shop-rate-limit
+spec:
+  ingressClassName: kong
+  rules:
+    - host: staging.localhost
+      http:
+        paths:
+          # The API goes straight to the gateway.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 80
+          # Everything else is the shop page.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>kind: Ingress</code></td><td>A standard Kubernetes type for routes from outside the cluster</td></tr>
+<tr><td><code>namespace</code></td><td>Must be the namespace of the Services it points to</td></tr>
+<tr><td><code>konghq.com/plugins</code></td><td>Switches on a Kong plugin for these routes, by name</td></tr>
+<tr><td><code>ingressClassName: kong</code></td><td>Which program follows this rule. A cluster can have several.</td></tr>
+<tr><td><code>host</code></td><td>The address the customer typed. This is how Kong tells staging from production.</td></tr>
+<tr><td><code>path</code><br><code>pathType: Prefix</code></td><td>Matches every address that starts with this path. The longest match wins, so <code>/api</code> comes before <code>/</code>.</td></tr>
+<tr><td><code>backend.service</code></td><td>The Service that receives the request</td></tr>
+</table></div>
+<h3 id="shop-kong-rate-limit-yaml"><code>shop/kong/rate-limit.yaml</code></h3>
+<p>A limit on how often one customer can call the shop.</p>
+<pre><code># A Kong plugin that any Ingress can switch on by name.
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata:
+  name: shop-rate-limit
+  annotations:
+    kubernetes.io/ingress.class: kong
+plugin: rate-limiting
+config:
+  minute: 60
+  limit_by: ip
+  policy: local</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>KongClusterPlugin</code></td><td>A type that the Helm chart added to your cluster. It can be used from any namespace. The similar <code>KongPlugin</code> works in only one.</td></tr>
+<tr><td><code>metadata.name</code></td><td>The name that each Ingress uses in <code>konghq.com/plugins</code></td></tr>
+<tr><td><code>plugin</code></td><td>Which Kong plugin to run</td></tr>
+<tr><td><code>minute: 60</code></td><td>The number of requests allowed per minute</td></tr>
+<tr><td><code>limit_by: ip</code></td><td>Counts each customer address separately</td></tr>
+<tr><td><code>policy: local</code></td><td>Each Kong Pod keeps its own count in memory</td></tr>
 </table></div>
 <h2 id="load">Shop: shop/load-test.yaml</h2>
 <p>Fake customers for the autoscaling step. No <code>kustomization.yaml</code> lists it, so Argo CD never deploys it.</p>

@@ -1,0 +1,30 @@
+# Sends requests for shop.localhost to the production shop.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop
+  namespace: shop-production
+  annotations:
+    konghq.com/plugins: shop-rate-limit
+spec:
+  ingressClassName: kong
+  rules:
+    - host: shop.localhost
+      http:
+        paths:
+          # The API goes straight to the gateway.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 80
+          # Everything else is the shop page.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80

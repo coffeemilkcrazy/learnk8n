@@ -1,0 +1,49 @@
+# Kong, the front door for both shop environments.
+# Both share it, so it waits for a person to press Sync.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kong
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes what it deployed.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1. Kong itself, from its public Helm chart.
+    - repoURL: https://charts.konghq.com
+      chart: kong
+      targetRevision: 3.4.1
+      helm:
+        releaseName: kong
+        valuesObject:
+          proxy:
+            # A cloud cluster would use LoadBalancer. kind has none.
+            type: ClusterIP
+          manager:
+            # Kong's admin page. Git holds the settings, so it is not needed.
+            enabled: false
+          env:
+            nginx_worker_processes: "1"
+          ingressController:
+            admissionWebhook:
+              # It makes new certificates on every render,
+              # so Argo CD would always say OutOfSync.
+              enabled: false
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+    # 2. The shop's routes and rate limit, from your repository.
+    - repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
+      targetRevision: main
+      path: shop/kong
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kong
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

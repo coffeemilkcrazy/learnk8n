@@ -55,6 +55,7 @@ summary{cursor:pointer;font-weight:600}
 <a href="#s8">8. Recover from a bad release</a>
 <a href="#s9">9. Autoscaling</a>
 <a href="#autoscaling-test">Autoscaling test</a>
+<a href="#kong">10. One front door with Kong</a>
 <a href="#tunnels">Tunnels and ports</a>
 <a href="#fix">Troubleshooting</a>
 <a href="#s10">What a real company adds</a>
@@ -142,6 +143,7 @@ summary{cursor:pointer;font-weight:600}
   base/                  Kubernetes files shared by both environments
   overlays/staging/      versions and settings for staging
   overlays/production/   the same for production, plus autoscaling
+  kong/                  routes and rate limit, for step 10
   load-test.yaml         fake customers, for step 9
   test-autoscaling.sh    checks that autoscaling works</code></pre>
 <p>Start with <code>services/orders/index.js</code>. The services are written in Node.js with Express, and each one is a single file. Orders calls <code>http://menu</code>. There is no IP address anywhere, because <strong>a Service's name works as its address</strong> inside a namespace. Staging's <code>menu</code> and production's <code>menu</code> never mix.</p>
@@ -332,6 +334,54 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <tr><td>KEDA</td><td>The number of Pods, based on events such as queue length. It can go down to zero.</td></tr>
 </table></div>
 
+<h2 id="kong">10. One front door with Kong</h2>
+<p>So far you opened a separate tunnel for each page and each API. Real customers need one address. <strong>Kong</strong> is an API gateway: it receives every request from outside, decides which service should answer, and can apply rules on the way, such as a rate limit.</p>
+<figure><div class="scroll"><svg viewBox="0 0 740 328" role="img" aria-label="Customers reach Kong, which chooses staging or production by host name, then sends /api to the gateway and everything else to web" fill="currentColor" font-family="system-ui,sans-serif"><defs><marker id="kg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs><rect x="8" y="139" width="90" height="50" rx="7" fill="var(--code)" stroke="currentColor"/><text x="53.0" y="168.5" text-anchor="middle" font-size="13" font-weight="600">Customer</text><rect x="150" y="139" width="110" height="50" rx="7" fill="var(--code)" stroke="var(--accent)" stroke-width="2"/><text x="205.0" y="161" text-anchor="middle" font-size="13" font-weight="600">Kong</text><text x="205.0" y="178" text-anchor="middle" font-size="11.5">one front door</text><line x1="98" y1="164" x2="148" y2="164" stroke="currentColor" stroke-width="1.5" marker-end="url(#kg)"/><rect x="440" y="8" width="292" height="152" rx="10" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="5 4"/><text x="452" y="28" font-size="12">Namespace: shop-staging</text><rect x="580" y="40" width="136" height="50" rx="7" fill="var(--code)" stroke="currentColor"/><text x="648.0" y="69.5" text-anchor="middle" font-size="13" font-weight="600">gateway</text><rect x="580" y="100" width="136" height="50" rx="7" fill="var(--code)" stroke="currentColor"/><text x="648.0" y="129.5" text-anchor="middle" font-size="13" font-weight="600">web</text><line x1="260" y1="164" x2="320" y2="95" stroke="currentColor" stroke-width="1.5"/><line x1="320" y1="95" x2="480" y2="95" stroke="currentColor" stroke-width="1.5"/><text x="330" y="88" font-size="11.5">staging.localhost</text><line x1="480" y1="95" x2="578" y2="65" stroke="currentColor" stroke-width="1.5" marker-end="url(#kg)"/><line x1="480" y1="95" x2="578" y2="125" stroke="currentColor" stroke-width="1.5" marker-end="url(#kg)"/><text x="508" y="68" font-size="11.5">/api</text><text x="522" y="130" font-size="11.5">/</text><rect x="440" y="168" width="292" height="152" rx="10" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="5 4"/><text x="452" y="188" font-size="12">Namespace: shop-production</text><rect x="580" y="200" width="136" height="50" rx="7" fill="var(--code)" stroke="currentColor"/><text x="648.0" y="229.5" text-anchor="middle" font-size="13" font-weight="600">gateway</text><rect x="580" y="260" width="136" height="50" rx="7" fill="var(--code)" stroke="currentColor"/><text x="648.0" y="289.5" text-anchor="middle" font-size="13" font-weight="600">web</text><line x1="260" y1="164" x2="320" y2="255" stroke="currentColor" stroke-width="1.5"/><line x1="320" y1="255" x2="480" y2="255" stroke="currentColor" stroke-width="1.5"/><text x="330" y="248" font-size="11.5">shop.localhost</text><line x1="480" y1="255" x2="578" y2="225" stroke="currentColor" stroke-width="1.5" marker-end="url(#kg)"/><line x1="480" y1="255" x2="578" y2="285" stroke="currentColor" stroke-width="1.5" marker-end="url(#kg)"/><text x="508" y="228" font-size="11.5">/api</text><text x="522" y="290" font-size="11.5">/</text></svg></div><figcaption>Kong reads the host name first, then the path.</figcaption></figure>
+<h3>Why have two gateways?</h3>
+<p>They do different jobs, and many companies have both:</p>
+<div class="scroll"><table>
+<tr><th></th><th>Kong</th><th>The shop's own <code>gateway</code></th></tr>
+<tr><td>What it is</td><td>A ready-made product that you configure with YAML</td><td>Your own code</td></tr>
+<tr><td>What it knows</td><td>Host names, paths and limits. Nothing about coffee.</td><td>Which shop service handles a menu or an order</td></tr>
+<tr><td>Used by</td><td>Every app in the cluster</td><td>Only the shop</td></tr>
+<tr><td>Good place for</td><td>Rate limits, sign-in, HTTPS</td><td>Combining and shaping your own APIs</td></tr>
+</table></div>
+<h3>What Helm does here</h3>
+<p>Kong needs more than twenty Kubernetes objects. Its makers publish them as a <strong>Helm chart</strong>: a package of YAML templates with settings that you can change. The settings are called <strong>values</strong>. You already know a similar tool:</p>
+<div class="scroll"><table>
+<tr><th></th><th>Kustomize</th><th>Helm</th></tr>
+<tr><td>Works by</td><td>Changing plain YAML</td><td>Filling in templates</td></tr>
+<tr><td>Best for</td><td>Your own apps</td><td>Installing software made by others</td></tr>
+<tr><td>In this project</td><td>The shop</td><td>Kong</td></tr>
+</table></div>
+<p>You don't need to install Helm. <strong>Argo CD has it built in</strong>: it downloads the chart, fills in your values and applies the result. Git still holds the chart version and every value you changed. Open <code>argocd/kong.yaml</code> and find its two sources: the chart, and your own routes in <code>shop/kong</code>. Every line is explained in <a href="yaml.html#argocd-kong-yaml">YAML explained</a>.</p>
+<h3>Install it</h3>
+<p>Staging and production must both be running first, because the routes are created in their namespaces. Argo CD reads the routes from GitHub, so push them:</p>
+<pre><code>git add argocd/kong.yaml shop/kong docs
+git commit -m "Add Kong"
+git push</code></pre>
+<p>Create the app:</p>
+<pre><code>kubectl apply -f argocd/kong.yaml</code></pre>
+<p>Both environments share Kong, so it waits for a person, like production. Open <strong>kong</strong> in Argo CD, look at what will be created, then press <strong>Sync</strong> and <strong>Synchronize</strong>. Wait for Kong to start:</p>
+<pre><code>kubectl -n kong rollout status deployment/kong-kong
+kubectl get ingress -A</code></pre>
+<p>You should see one <strong>Ingress</strong> in each shop namespace. An Ingress is a routing rule: this host and path go to that Service. Kubernetes only stores the rule. Kong reads it and does the work.</p>
+<h3>Use it</h3>
+<p>One tunnel now reaches both environments:</p>
+<pre><code>kubectl -n kong port-forward service/kong-kong-proxy 8088:80</code></pre>
+<p>Open <a href="http://staging.localhost:8088">staging.localhost:8088</a> and <a href="http://shop.localhost:8088">shop.localhost:8088</a>, and compare the labels in the corner. Names ending in <code>.localhost</code> normally point to your own Mac. If your browser can't find them, try Chrome or Firefox.</p>
+<p>The API has the same address as the page:</p>
+<pre><code>curl -i http://staging.localhost:8088/api/menu</code></pre>
+<p>Look at the headers. <code>Via</code> shows that the reply came through Kong, and <code>RateLimit-Remaining</code> counts down with each request.</p>
+<h3>Try it: hit the rate limit</h3>
+<p>Each address may make 60 API requests per minute. Predict what happens to the last ones:</p>
+<pre><code>for i in $(seq 70); do curl -s -o /dev/null -w '%{http_code}\n' http://staging.localhost:8088/api/menu; done | sort | uniq -c</code></pre>
+<p>You should see about 60 replies with <code>200</code> and the rest with <code>429</code>, which means "too many requests". The numbers differ if a new minute starts halfway, or if the shop page is open, because it also asks for the menu.</p>
+<details><summary>Does production slow down too?</summary><p>No. Try <code>curl -i http://shop.localhost:8088/api/menu</code>. Kong counts each route separately, so staging's limit doesn't affect production. The blocked requests never reached your Pods either: Kong answered them itself.</p></details>
+<details><summary>Why does this limit work differently in a real company?</summary><p>Through the tunnel, every request seems to come from the same address, so all customers would share one limit. In a real cluster, a load balancer passes on each customer's own address. This setup also counts inside one Kong Pod. With several Kong Pods, each one counts separately unless they share a redis.</p></details>
+<h3>Try it: change the limit with Git</h3>
+<p>In <code>shop/kong/rate-limit.yaml</code>, change <code>minute</code> to <code>10</code>. Commit and push, press <strong>Refresh</strong> and <strong>Sync</strong> on the kong app, then run the loop again. No Pod restarts, because Kong loads new rules while it runs.</p>
+
 <h2 id="tunnels">Tunnels and ports</h2>
 <p>Each <code>port-forward</code> needs its own terminal and works only while that terminal stays open. Open the ones you need:</p>
 <div class="scroll"><table>
@@ -341,6 +391,7 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <tr><td>Staging API<br>localhost:8082/api/menu</td><td><code>kubectl -n shop-staging port-forward service/gateway 8082:80</code></td></tr>
 <tr><td>Production page<br><a href="http://localhost:8086">localhost:8086</a></td><td><code>kubectl -n shop-production port-forward service/web 8086:80</code></td></tr>
 <tr><td>Production API<br>localhost:8083/api/menu</td><td><code>kubectl -n shop-production port-forward service/gateway 8083:80</code></td></tr>
+<tr><td>Both, through Kong<br><a href="http://staging.localhost:8088">staging.localhost:8088</a><br><a href="http://shop.localhost:8088">shop.localhost:8088</a></td><td><code>kubectl -n kong port-forward service/kong-kong-proxy 8088:80</code></td></tr>
 </table></div>
 <p>See which tunnels are open now:</p>
 <pre><code>pgrep -fl port-forward</code></pre>
@@ -358,6 +409,8 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <tr><td>Production didn't change</td><td>Check that its own <code>newTag</code> changed and the pull request is merged. Then press <strong>Refresh</strong> and <strong>Sync</strong>, because production waits for you.</td></tr>
 <tr><td><code>could not find any commits between…</code></td><td>The branch has nothing new. Change the production file, save and commit, as in <a href="#promote">step 7</a>.</td></tr>
 <tr><td><code>nothing to commit</code></td><td>No file has changed since your last commit. Check that you saved it.</td></tr>
+<tr><td>Kong says <code>no Route matched with those values</code></td><td>Kong works, but no rule fits. Use <code>staging.localhost</code> or <code>shop.localhost</code>, not plain <code>localhost</code>, and check <code>kubectl get ingress -A</code>.</td></tr>
+<tr><td><code>429</code> or <code>API rate limit exceeded</code></td><td>You reached the limit from <a href="#kong">step 10</a>. Wait a minute.</td></tr>
 <tr><td><code>TARGETS</code> stays <code>&lt;unknown&gt;</code></td><td>metrics-server isn't ready. Check that you ran the patch in <a href="#s5">step 5</a>.</td></tr>
 </table></div>
 <p>To see which images your cluster has:</p>
@@ -376,8 +429,15 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <p>Microservices also have a cost: more to deploy, and more ways to fail. Many good products start as one application and split later.</p>
 
 <h2 id="clean">Clean up</h2>
+<p>If you did step 10, delete Kong first. Its routes live in the shop's namespaces:</p>
+<pre><code>kubectl -n argocd delete application kong
+kubectl delete namespace kong</code></pre>
+<p>The types that the chart added stay in the cluster, and are harmless. To remove them too:</p>
+<pre><code>kubectl get crd -o name | grep konghq.com | xargs kubectl delete</code></pre>
+<p>If you use the optional <a href="yaml.html#argocd-shop-appset-yaml">ApplicationSet</a>, delete that next, or it will create the shop apps again. This deletes both apps too:</p>
+<pre><code>kubectl -n argocd delete applicationset shop</code></pre>
 <p>Deleting the Argo CD apps also removes the Pods they created. Deleting the namespaces then removes the disks <strong>and the saved orders</strong>:</p>
-<pre><code>kubectl -n argocd delete application shop-staging shop-production
+<pre><code>kubectl -n argocd delete application shop-staging shop-production --ignore-not-found
 kubectl delete namespace shop-staging shop-production</code></pre>
 <p>Delete the project last, after both apps are gone, because Argo CD needs it to clean up after them:</p>
 <pre><code>kubectl -n argocd delete appproject shop</code></pre>
