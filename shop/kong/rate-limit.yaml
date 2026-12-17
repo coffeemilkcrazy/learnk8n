@@ -1,4 +1,4 @@
-# A Kong plugin that any Ingress can switch on by name.
+# A Kong plugin that any HTTPRoute can switch on by name.
 apiVersion: configuration.konghq.com/v1
 kind: KongClusterPlugin
 metadata:

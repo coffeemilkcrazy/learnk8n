@@ -11,7 +11,11 @@ metadata:
 spec:
   project: default
   sources:
-    # 1. Kong itself, from its public Helm chart.
+    # 1. The Gateway API types. Use a version that Kong supports.
+    - repoURL: https://github.com/kubernetes-sigs/gateway-api.git
+      targetRevision: v1.3.0
+      path: config/crd
+    # 2. Kong itself, from its public Helm chart.
     - repoURL: https://charts.konghq.com
       chart: kong
       targetRevision: 3.4.1
@@ -37,7 +41,7 @@ spec:
               memory: 256Mi
             limits:
               memory: 768Mi
-    # 2. The shop's routes and rate limit, from your repository.
+    # 3. The front door, the shop's routes and rate limit, from your repository.
     - repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
       targetRevision: main
       path: shop/kong

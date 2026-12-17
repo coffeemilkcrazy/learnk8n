@@ -46,7 +46,7 @@ summary{cursor:pointer;font-weight:600}
 <a href="#argo">Argo CD: argocd</a>
 <a href="#base">Shop: shop/base</a>
 <a href="#overlays">Shop: shop/overlays</a>
-<a href="#kong">Shop: shop/kong</a>
+<a href="#kong">Kong and Gateway API</a>
 <a href="#load">Shop: shop/load-test.yaml</a>
 </nav>
 <main>
@@ -395,7 +395,7 @@ spec:
 <p><strong>Be careful when deleting.</strong> Removing an element from the list, or deleting the ApplicationSet, also deletes that app and everything it deployed. To delete only the ApplicationSet and keep the apps:</p>
 <pre><code>kubectl -n argocd delete applicationset shop --cascade=orphan</code></pre>
 <h3 id="argocd-kong-yaml"><code>argocd/kong.yaml</code></h3>
-<p>Step 10 of the project. Installs Kong from a Helm chart and adds the shop's routes. Sync is manual, because both environments depend on it.</p>
+<p>Step 10 of the project. Installs the Gateway API types and Kong, and adds the shop's routes. Sync is manual, because both environments depend on it.</p>
 <pre><code># Kong, the front door for both shop environments.
 # Both share it, so it waits for a person to press Sync.
 apiVersion: argoproj.io/v1alpha1
@@ -409,7 +409,11 @@ metadata:
 spec:
   project: default
   sources:
-    # 1. Kong itself, from its public Helm chart.
+    # 1. The Gateway API types. Use a version that Kong supports.
+    - repoURL: https://github.com/kubernetes-sigs/gateway-api.git
+      targetRevision: v1.3.0
+      path: config/crd
+    # 2. Kong itself, from its public Helm chart.
     - repoURL: https://charts.konghq.com
       chart: kong
       targetRevision: 3.4.1
@@ -435,7 +439,7 @@ spec:
               memory: 256Mi
             limits:
               memory: 768Mi
-    # 2. The shop&#x27;s routes and rate limit, from your repository.
+    # 3. The front door, the shop&#x27;s routes and rate limit, from your repository.
     - repoURL: https://github.com/coffeemilkcrazy/learnk8n.git
       targetRevision: main
       path: shop/kong
@@ -448,6 +452,7 @@ spec:
 <div class="scroll"><table>
 <tr><th>Field</th><th>Meaning</th></tr>
 <tr><td><code>sources</code></td><td>A list, so that one app can combine several places. The other apps use <code>source</code>, with only one.</td></tr>
+<tr><td><code>config/crd</code></td><td>The folder with the official Gateway API types. Argo CD creates new types before the objects that use them.</td></tr>
 <tr><td><code>chart</code></td><td>The name of a Helm chart. It replaces <code>path</code>, because this source is a chart repository, not a Git folder.</td></tr>
 <tr><td><code>targetRevision: 3.4.1</code></td><td>The exact chart version. It isn't the version of Kong itself: this chart installs Kong 3.9.</td></tr>
 <tr><td><code>helm.releaseName</code></td><td>The name of this installation. Helm puts it in front of the object names, which is why the Service is called <code>kong-kong-proxy</code>.</td></tr>
@@ -731,53 +736,112 @@ spec:
 <tr><td><code>minAvailable: 1</code></td><td>Planned work must leave at least one Pod running</td></tr>
 <tr><td><code>selector</code></td><td>Which Pods it protects. It can't prevent sudden failures, such as a crash.</td></tr>
 </table></div>
-<h2 id="kong">Shop: shop/kong</h2>
-<p>The rules that Kong follows. They are outside <code>base</code> and <code>overlays</code>, so the shop still works in a cluster without Kong.</p>
+<h2 id="kong">Kong and Gateway API</h2>
+<p>The rules that Kong follows. <a href="real-world.html#gateway-api">How Gateway API works</a> explains the idea. The shop's rules are in <code>shop/kong</code>, outside <code>base</code> and <code>overlays</code>, so the shop still works in a cluster without Kong.</p>
+<h3 id="shop-kong-gateway-yaml"><code>shop/kong/gateway.yaml</code></h3>
+<p>The way into the cluster, shared by every app. The line <code>---</code> separates two objects in one file.</p>
+<pre><code># Says that Kong handles every Gateway of the class &quot;kong&quot;.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: kong
+  annotations:
+    # Use the Kong that the Helm chart installed, instead of starting another.
+    konghq.com/gatewayclass-unmanaged: &quot;true&quot;
+spec:
+  controllerName: konghq.com/kic-gateway-controller
+---
+# The one front door that all apps share.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: front-door
+  namespace: kong
+spec:
+  gatewayClassName: kong
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          # Apps in any namespace may attach their routes.
+          from: All</code></pre>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>kind: GatewayClass</code></td><td>Connects the name <code>kong</code> to a controller. It belongs to the whole cluster, so it has no namespace.</td></tr>
+<tr><td><code>controllerName</code></td><td>The fixed name that Kong's controller answers to</td></tr>
+<tr><td><code>gatewayclass-unmanaged</code></td><td>Tells Kong to use the installation you already have</td></tr>
+<tr><td><code>kind: Gateway</code></td><td>A way in for traffic. Not the same as the shop's own <code>gateway</code> service.</td></tr>
+<tr><td><code>gatewayClassName</code></td><td>Which GatewayClass looks after it</td></tr>
+<tr><td><code>listeners</code></td><td>What it accepts: plain HTTP on port 80. HTTPS would be a second listener with a certificate.</td></tr>
+<tr><td><code>allowedRoutes</code></td><td>Which namespaces may attach routes. Without this, only the <code>kong</code> namespace could.</td></tr>
+</table></div>
 <h3 id="shop-kong-staging-yaml"><code>shop/kong/staging.yaml</code></h3>
 <p>The routes for staging. <code>production.yaml</code> is the same, with <code>shop.localhost</code> and <code>shop-production</code>.</p>
 <pre><code># Sends requests for staging.localhost to the staging shop.
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
   name: shop
   namespace: shop-staging
   annotations:
     konghq.com/plugins: shop-rate-limit
 spec:
-  ingressClassName: kong
+  parentRefs:
+    - name: front-door
+      namespace: kong
+  hostnames:
+    - staging.localhost
   rules:
-    - host: staging.localhost
-      http:
-        paths:
-          # The API goes straight to the gateway.
-          - path: /api
-            pathType: Prefix
-            backend:
-              service:
-                name: gateway
-                port:
-                  number: 80
-          # Everything else is the shop page.
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: web
-                port:
-                  number: 80</code></pre>
+    # The API goes straight to the shop&#x27;s own gateway service.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: gateway
+          port: 80
+    # Everything else is the shop page.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 80</code></pre>
 <div class="scroll"><table>
 <tr><th>Field</th><th>Meaning</th></tr>
-<tr><td><code>kind: Ingress</code></td><td>A standard Kubernetes type for routes from outside the cluster</td></tr>
-<tr><td><code>namespace</code></td><td>Must be the namespace of the Services it points to</td></tr>
+<tr><td><code>kind: HTTPRoute</code></td><td>Rules for where requests go</td></tr>
+<tr><td><code>namespace</code></td><td>The same namespace as the Services it points to</td></tr>
 <tr><td><code>konghq.com/plugins</code></td><td>Switches on a Kong plugin for these routes, by name</td></tr>
-<tr><td><code>ingressClassName: kong</code></td><td>Which program follows this rule. A cluster can have several.</td></tr>
-<tr><td><code>host</code></td><td>The address the customer typed. This is how Kong tells staging from production.</td></tr>
-<tr><td><code>path</code><br><code>pathType: Prefix</code></td><td>Matches every address that starts with this path. The longest match wins, so <code>/api</code> comes before <code>/</code>.</td></tr>
-<tr><td><code>backend.service</code></td><td>The Service that receives the request</td></tr>
+<tr><td><code>parentRefs</code></td><td>The Gateway this route attaches to. It is in another namespace, so both name and namespace are needed.</td></tr>
+<tr><td><code>hostnames</code></td><td>The address the customer typed. This is how Kong tells staging from production.</td></tr>
+<tr><td><code>type: PathPrefix</code></td><td>Matches every address that starts with this path. The longest match wins, so <code>/api</code> comes before <code>/</code>.</td></tr>
+<tr><td><code>backendRefs</code></td><td>The Service that receives the request, and the Service's port, not the Pod's</td></tr>
 </table></div>
+<h3 id="manifests-gateway-api-web-yaml"><code>manifests/gateway-api/web.yaml</code></h3>
+<p>The smallest useful route: one host and one Service. You apply it by hand. It has no <code>matches</code>, so every path goes to the same place.</p>
+<pre><code># Gives the web app from lesson 7 an address: web.localhost.
+# Needs Kong, from step 10 of the real-world project.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  namespace: web-gitops
+spec:
+  parentRefs:
+    - name: front-door
+      namespace: kong
+  hostnames:
+    - web.localhost
+  rules:
+    - backendRefs:
+        - name: web
+          port: 80</code></pre>
 <h3 id="shop-kong-rate-limit-yaml"><code>shop/kong/rate-limit.yaml</code></h3>
 <p>A limit on how often one customer can call the shop.</p>
-<pre><code># A Kong plugin that any Ingress can switch on by name.
+<pre><code># A Kong plugin that any HTTPRoute can switch on by name.
 apiVersion: configuration.konghq.com/v1
 kind: KongClusterPlugin
 metadata:
@@ -792,7 +856,7 @@ config:
 <div class="scroll"><table>
 <tr><th>Field</th><th>Meaning</th></tr>
 <tr><td><code>KongClusterPlugin</code></td><td>A type that the Helm chart added to your cluster. It can be used from any namespace. The similar <code>KongPlugin</code> works in only one.</td></tr>
-<tr><td><code>metadata.name</code></td><td>The name that each Ingress uses in <code>konghq.com/plugins</code></td></tr>
+<tr><td><code>metadata.name</code></td><td>The name that each HTTPRoute uses in <code>konghq.com/plugins</code></td></tr>
 <tr><td><code>plugin</code></td><td>Which Kong plugin to run</td></tr>
 <tr><td><code>minute: 60</code></td><td>The number of requests allowed per minute</td></tr>
 <tr><td><code>limit_by: ip</code></td><td>Counts each customer address separately</td></tr>

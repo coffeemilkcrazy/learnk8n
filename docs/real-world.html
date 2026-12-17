@@ -354,7 +354,7 @@ Example:      2 × 120% ÷ 60% = 4 Pods</code></pre>
 <tr><td>Best for</td><td>Your own apps</td><td>Installing software made by others</td></tr>
 <tr><td>In this project</td><td>The shop</td><td>Kong</td></tr>
 </table></div>
-<p>You don't need to install Helm. <strong>Argo CD has it built in</strong>: it downloads the chart, fills in your values and applies the result. Git still holds the chart version and every value you changed. Open <code>argocd/kong.yaml</code> and find its two sources: the chart, and your own routes in <code>shop/kong</code>. Every line is explained in <a href="yaml.html#argocd-kong-yaml">YAML explained</a>.</p>
+<p>You don't need to install Helm. <strong>Argo CD has it built in</strong>: it downloads the chart, fills in your values and applies the result. Git still holds the chart version and every value you changed. Open <code>argocd/kong.yaml</code> and find its three sources: the Gateway API types, the chart, and your own routes in <code>shop/kong</code>. Every line is explained in <a href="yaml.html#argocd-kong-yaml">YAML explained</a>.</p>
 <h3>Install it</h3>
 <p>Staging and production must both be running first, because the routes are created in their namespaces. Argo CD reads the routes from GitHub, so push them:</p>
 <pre><code>git add argocd/kong.yaml shop/kong docs
@@ -364,8 +364,20 @@ git push</code></pre>
 <pre><code>kubectl apply -f argocd/kong.yaml</code></pre>
 <p>Both environments share Kong, so it waits for a person, like production. Open <strong>kong</strong> in Argo CD, look at what will be created, then press <strong>Sync</strong> and <strong>Synchronize</strong>. Wait for Kong to start:</p>
 <pre><code>kubectl -n kong rollout status deployment/kong-kong
-kubectl get ingress -A</code></pre>
-<p>You should see one <strong>Ingress</strong> in each shop namespace. An Ingress is a routing rule: this host and path go to that Service. Kubernetes only stores the rule. Kong reads it and does the work.</p>
+kubectl get gateways,httproutes -A</code></pre>
+<p>You should see one <strong>Gateway</strong>, with <code>PROGRAMMED</code> set to <code>True</code>, and one <strong>HTTPRoute</strong> in each shop namespace.</p>
+<h3 id="gateway-api">How Gateway API works</h3>
+<p><strong>Gateway API</strong> is the Kubernetes standard for bringing traffic into a cluster. It only describes what you want. A program called a controller, here Kong, reads it and moves the traffic. The description has three parts, so that different people can own each one:</p>
+<div class="scroll"><table>
+<tr><th>Type</th><th>What it says</th><th>Who usually owns it</th></tr>
+<tr><td><strong>GatewayClass</strong></td><td>Which controller does the work: Kong</td><td>The people who run the cluster</td></tr>
+<tr><td><strong>Gateway</strong></td><td>Where traffic comes in: HTTP on port 80, open to every namespace</td><td>The people who run the cluster</td></tr>
+<tr><td><strong>HTTPRoute</strong></td><td>Which host and path go to which Service</td><td>The team that owns the app</td></tr>
+</table></div>
+<p>An HTTPRoute names the Gateway that it attaches to in <code>parentRefs</code>. The Service behind it stays the same: it still gives the Pods one stable name inside the cluster.</p>
+<p>The word "gateway" now means two things. The <strong>Gateway</strong> called <code>front-door</code> is the way into the cluster. The shop's <code>gateway</code> is your own Node.js service.</p>
+<details><summary>Why not Ingress?</summary><p>Ingress is the older standard, and you will still see it in many projects. It puts everything in one object, and each controller adds its own annotations for extra features. Kubernetes still supports it, but new features go into Gateway API. Kong understands both.</p></details>
+<details><summary>Why are the types installed separately?</summary><p>Gateway API isn't part of Kubernetes itself, so a plain cluster doesn't know the word <code>HTTPRoute</code>. The first source in <code>argocd/kong.yaml</code> adds these types. The version is fixed at one that Kong supports.</p></details>
 <h3>Use it</h3>
 <p>One tunnel now reaches both environments:</p>
 <pre><code>kubectl -n kong port-forward service/kong-kong-proxy 8088:80</code></pre>
@@ -373,12 +385,20 @@ kubectl get ingress -A</code></pre>
 <p>The API has the same address as the page:</p>
 <pre><code>curl -i http://staging.localhost:8088/api/menu</code></pre>
 <p>Look at the headers. <code>Via</code> shows that the reply came through Kong, and <code>RateLimit-Remaining</code> counts down with each request.</p>
+<h3>Try it: add your own route</h3>
+<p>The <code>web</code> app from lesson 7 is still reachable only through its own tunnel. Give it an address. Read <code>manifests/gateway-api/web.yaml</code>, then apply it:</p>
+<pre><code>kubectl apply -f manifests/gateway-api/web.yaml
+kubectl -n web-gitops get httproute</code></pre>
+<p>Keep the Kong tunnel open and visit <a href="http://web.localhost:8088">web.localhost:8088</a>. You didn't restart Kong or open another tunnel.</p>
+<details><summary>Why is there no rate limit on this one?</summary><p>The limit is switched on by the <code>konghq.com/plugins</code> line, which only the shop's routes have. To add it here, put <code>annotations:</code> with <code>konghq.com/plugins: shop-rate-limit</code> under <code>metadata</code> and apply the file again.</p></details>
+<details><summary>Why doesn't Argo CD remove it?</summary><p>You created it by hand, so it doesn't belong to any Argo CD app. <code>selfHeal</code> and <code>prune</code> only act on objects that an app manages. To let Git manage it, move it into a folder that an app deploys, such as <code>manifests/web</code>.</p></details>
 <h3>Try it: hit the rate limit</h3>
 <p>Each address may make 60 API requests per minute. Predict what happens to the last ones:</p>
 <pre><code>for i in $(seq 70); do curl -s -o /dev/null -w '%{http_code}\n' http://staging.localhost:8088/api/menu; done | sort | uniq -c</code></pre>
 <p>You should see about 60 replies with <code>200</code> and the rest with <code>429</code>, which means "too many requests". The numbers differ if a new minute starts halfway, or if the shop page is open, because it also asks for the menu.</p>
 <details><summary>Does production slow down too?</summary><p>No. Try <code>curl -i http://shop.localhost:8088/api/menu</code>. Kong counts each route separately, so staging's limit doesn't affect production. The blocked requests never reached your Pods either: Kong answered them itself.</p></details>
 <details><summary>Why does this limit work differently in a real company?</summary><p>Through the tunnel, every request seems to come from the same address, so all customers would share one limit. In a real cluster, a load balancer passes on each customer's own address. This setup also counts inside one Kong Pod. With several Kong Pods, each one counts separately unless they share a redis.</p></details>
+<details><summary>Can a customer get around the limit?</summary><p>Partly. Send the loop to <code>/API/menu</code> in capitals, and you get 60 more requests. Kong sees <code>/API</code> and <code>/api</code> as different paths, so it uses the <code>/</code> route, which has its own count. The <code>web</code> service ignores capitals and passes the request on to the gateway. When two programs read the same address differently, a rule in one of them can miss requests. A real shop would make them agree.</p></details>
 <h3>Try it: change the limit with Git</h3>
 <p>In <code>shop/kong/rate-limit.yaml</code>, change <code>minute</code> to <code>10</code>. Commit and push, press <strong>Refresh</strong> and <strong>Sync</strong> on the kong app, then run the loop again. No Pod restarts, because Kong loads new rules while it runs.</p>
 
@@ -391,7 +411,7 @@ kubectl get ingress -A</code></pre>
 <tr><td>Staging API<br>localhost:8082/api/menu</td><td><code>kubectl -n shop-staging port-forward service/gateway 8082:80</code></td></tr>
 <tr><td>Production page<br><a href="http://localhost:8086">localhost:8086</a></td><td><code>kubectl -n shop-production port-forward service/web 8086:80</code></td></tr>
 <tr><td>Production API<br>localhost:8083/api/menu</td><td><code>kubectl -n shop-production port-forward service/gateway 8083:80</code></td></tr>
-<tr><td>Both, through Kong<br><a href="http://staging.localhost:8088">staging.localhost:8088</a><br><a href="http://shop.localhost:8088">shop.localhost:8088</a></td><td><code>kubectl -n kong port-forward service/kong-kong-proxy 8088:80</code></td></tr>
+<tr><td>Everything with a route, through Kong<br><a href="http://staging.localhost:8088">staging.localhost:8088</a><br><a href="http://shop.localhost:8088">shop.localhost:8088</a><br><a href="http://web.localhost:8088">web.localhost:8088</a></td><td><code>kubectl -n kong port-forward service/kong-kong-proxy 8088:80</code></td></tr>
 </table></div>
 <p>See which tunnels are open now:</p>
 <pre><code>pgrep -fl port-forward</code></pre>
@@ -409,7 +429,9 @@ kubectl get ingress -A</code></pre>
 <tr><td>Production didn't change</td><td>Check that its own <code>newTag</code> changed and the pull request is merged. Then press <strong>Refresh</strong> and <strong>Sync</strong>, because production waits for you.</td></tr>
 <tr><td><code>could not find any commits between…</code></td><td>The branch has nothing new. Change the production file, save and commit, as in <a href="#promote">step 7</a>.</td></tr>
 <tr><td><code>nothing to commit</code></td><td>No file has changed since your last commit. Check that you saved it.</td></tr>
-<tr><td>Kong says <code>no Route matched with those values</code></td><td>Kong works, but no rule fits. Use <code>staging.localhost</code> or <code>shop.localhost</code>, not plain <code>localhost</code>, and check <code>kubectl get ingress -A</code>.</td></tr>
+<tr><td>Kong says <code>no Route matched with those values</code></td><td>Kong works, but no rule fits. Use <code>staging.localhost</code> or <code>shop.localhost</code>, not plain <code>localhost</code>, and check <code>kubectl get httproutes -A</code>.</td></tr>
+<tr><td><code>no matches for kind "HTTPRoute"</code></td><td>The Gateway API types are missing. Sync the <strong>kong</strong> app first.</td></tr>
+<tr><td>A route exists, but Kong ignores it</td><td>Run <code>kubectl -n web-gitops describe httproute web</code> and read the conditions at the end. Check that <code>parentRefs</code> has the name <code>front-door</code> and the namespace <code>kong</code>.</td></tr>
 <tr><td><code>429</code> or <code>API rate limit exceeded</code></td><td>You reached the limit from <a href="#kong">step 10</a>. Wait a minute.</td></tr>
 <tr><td><code>TARGETS</code> stays <code>&lt;unknown&gt;</code></td><td>metrics-server isn't ready. Check that you ran the patch in <a href="#s5">step 5</a>.</td></tr>
 </table></div>
@@ -420,7 +442,7 @@ kubectl get ingress -A</code></pre>
 <p>Ready to run this on real servers? Follow <a href="google-cloud.html">Host the shop on Google Cloud</a>.</p>
 <ul>
 <li><strong>Automated builds:</strong> a tool such as GitHub Actions tests the code, pushes the image to a registry and opens the pull request that changes <code>newTag</code>.</li>
-<li><strong>A public address:</strong> Gateway API or Ingress, with HTTPS and sign-in.</li>
+<li><strong>A public address:</strong> the Gateway from step 10 behind a cloud load balancer, with HTTPS and sign-in.</li>
 <li><strong>Secrets:</strong> this redis has no password. Real ones use a tool such as External Secrets or Sealed Secrets, and never plain text in Git.</li>
 <li><strong>Monitoring and tracing:</strong> Prometheus and Grafana for alerts, and OpenTelemetry to follow one request through every service.</li>
 <li><strong>Queues:</strong> services pass messages through something like Kafka or RabbitMQ, so orders can wait when another service is down.</li>
@@ -430,9 +452,10 @@ kubectl get ingress -A</code></pre>
 
 <h2 id="clean">Clean up</h2>
 <p>If you did step 10, delete Kong first. Its routes live in the shop's namespaces:</p>
-<pre><code>kubectl -n argocd delete application kong
+<pre><code>kubectl delete -f manifests/gateway-api/web.yaml --ignore-not-found
+kubectl -n argocd delete application kong
 kubectl delete namespace kong</code></pre>
-<p>The types that the chart added stay in the cluster, and are harmless. To remove them too:</p>
+<p>This also removes the Gateway API types, and with them every route in the cluster. The types that the chart added stay in the cluster, and are harmless. To remove them too:</p>
 <pre><code>kubectl get crd -o name | grep konghq.com | xargs kubectl delete</code></pre>
 <p>If you use the optional <a href="yaml.html#argocd-shop-appset-yaml">ApplicationSet</a>, delete that next, or it will create the shop apps again. This deletes both apps too:</p>
 <pre><code>kubectl -n argocd delete applicationset shop</code></pre>
